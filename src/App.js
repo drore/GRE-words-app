@@ -1,0 +1,440 @@
+import React, { useState, useEffect } from 'react';
+import './App.css';
+import ChatWithAI from './components/ChatWithAI';
+
+const API_BASE_URL = 'http://localhost:5001/api';
+
+function App() {
+  const [words, setWords] = useState([]);
+  const [filteredWords, setFilteredWords] = useState([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [categories, setCategories] = useState([]);
+  const [darkMode, setDarkMode] = useState(true);
+  const [favorites, setFavorites] = useState([]);
+  const [quizWords, setQuizWords] = useState([]);
+  const [currentQuizWord, setCurrentQuizWord] = useState(null);
+  const [quizScore, setQuizScore] = useState(0);
+  const [quizStarted, setQuizStarted] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newWord, setNewWord] = useState({
+    word: '',
+    meaning: '',
+    sentence: '',
+    category: 'General',
+    difficulty: 'Medium'
+  });
+  const [fileChanges, setFileChanges] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Fetch words from API
+  const fetchWords = async () => {
+    try {
+      setLoading(true);
+      const response = await fetch(`${API_BASE_URL}/words`);
+      if (!response.ok) throw new Error('Failed to fetch words');
+      const data = await response.json();
+      setWords(data);
+      setFilteredWords(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Fetch categories from API
+  const fetchCategories = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/categories`);
+      if (!response.ok) throw new Error('Failed to fetch categories');
+      const data = await response.json();
+      setCategories(data);
+    } catch (err) {
+      console.error('Error fetching categories:', err);
+    }
+  };
+
+  // Fetch file changes
+  const fetchFileChanges = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/file-changes`);
+      if (!response.ok) throw new Error('Failed to fetch file changes');
+      const data = await response.json();
+      setFileChanges(data);
+    } catch (err) {
+      console.error('Error fetching file changes:', err);
+    }
+  };
+
+  // Add new word
+  const addWord = async (wordData) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/words`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(wordData),
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to add word');
+      }
+      
+      const newWordData = await response.json();
+      setWords(prev => [...prev, newWordData]);
+      setFilteredWords(prev => [...prev, newWordData]);
+      setShowAddForm(false);
+      setNewWord({
+        word: '',
+        meaning: '',
+        sentence: '',
+        category: 'General',
+        difficulty: 'Medium'
+      });
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  // Delete word
+  const deleteWord = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this word?')) return;
+    
+    try {
+      const response = await fetch(`${API_BASE_URL}/words/${id}`, {
+        method: 'DELETE',
+      });
+      
+      if (!response.ok) throw new Error('Failed to delete word');
+      
+      setWords(prev => prev.filter(word => word.id !== id));
+      setFilteredWords(prev => prev.filter(word => word.id !== id));
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  // Search words
+  const searchWords = async (query) => {
+    if (!query.trim()) {
+      fetchWords();
+      return;
+    }
+    
+    try {
+      const response = await fetch(`${API_BASE_URL}/words/search?q=${encodeURIComponent(query)}`);
+      if (!response.ok) throw new Error('Failed to search words');
+      const data = await response.json();
+      setFilteredWords(data);
+    } catch (err) {
+      console.error('Error searching words:', err);
+    }
+  };
+
+  // Filter by category
+  const filterByCategory = async (category) => {
+    setSelectedCategory(category);
+    if (category === 'All') {
+      setFilteredWords(words);
+    } else {
+      try {
+        const response = await fetch(`${API_BASE_URL}/words/category/${encodeURIComponent(category)}`);
+        if (!response.ok) throw new Error('Failed to fetch category words');
+        const data = await response.json();
+        setFilteredWords(data);
+      } catch (err) {
+        console.error('Error fetching category words:', err);
+      }
+    }
+  };
+
+  useEffect(() => {
+    fetchWords();
+    fetchCategories();
+    fetchFileChanges();
+    
+    // Set up interval to check for file changes
+    const interval = setInterval(fetchFileChanges, 30000); // Check every 30 seconds
+    
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (searchTerm) {
+      searchWords(searchTerm);
+    } else {
+      filterByCategory(selectedCategory);
+    }
+  }, [searchTerm, selectedCategory]);
+
+  const toggleFavorite = (word) => {
+    setFavorites(prev => 
+      prev.includes(word.word) 
+        ? prev.filter(w => w !== word.word)
+        : [...prev, word.word]
+    );
+  };
+
+  const startQuiz = () => {
+    const availableWords = words.filter(word => !favorites.includes(word.word));
+    const shuffled = availableWords.sort(() => 0.5 - Math.random()).slice(0, 10);
+    setQuizWords(shuffled);
+    setCurrentQuizWord(shuffled[0]);
+    setQuizScore(0);
+    setQuizStarted(true);
+  };
+
+  const nextQuizWord = () => {
+    const currentIndex = quizWords.findIndex(word => word.id === currentQuizWord.id);
+    if (currentIndex < quizWords.length - 1) {
+      setCurrentQuizWord(quizWords[currentIndex + 1]);
+    } else {
+      setQuizStarted(false);
+      setCurrentQuizWord(null);
+    }
+  };
+
+  const handleQuizAnswer = (isCorrect) => {
+    if (isCorrect) {
+      setQuizScore(prev => prev + 1);
+    }
+    nextQuizWord();
+  };
+
+  const exportWords = () => {
+    const csvContent = [
+      'Word,Meaning,Sentence,Category,Difficulty',
+      ...filteredWords.map(word => 
+        `"${word.word}","${word.meaning}","${word.sentence || ''}","${word.category}","${word.difficulty}"`
+      )
+    ].join('\n');
+    
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'gre_words_export.csv';
+    a.click();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const handleAddWord = (e) => {
+    e.preventDefault();
+    if (!newWord.word || !newWord.meaning) {
+      alert('Word and meaning are required');
+      return;
+    }
+    addWord(newWord);
+  };
+
+  if (loading) {
+    return (
+      <div className={`app ${darkMode ? 'dark' : 'light'}`}>
+        <div className="loading">Loading words...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={`app ${darkMode ? 'dark' : 'light'}`}>
+        <div className="error">
+          <h2>Error: {error}</h2>
+          <p>Please make sure the backend server is running on port 5000</p>
+          <button onClick={fetchWords}>Retry</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`app ${darkMode ? 'dark' : 'light'}`}>
+      <header className="header">
+        <h1>GRE Words</h1>
+        <button 
+          className="theme-toggle"
+          onClick={() => setDarkMode(!darkMode)}
+        >
+          {darkMode ? '☀️' : '🌙'}
+        </button>
+      </header>
+
+      {/* Pass darkMode to ChatWithAI */}
+      <ChatWithAI darkMode={darkMode} />
+
+      {/* File Changes Notification */}
+      {fileChanges.length > 0 && (
+        <div className="file-changes">
+          <h3>📁 Recent File Changes</h3>
+          <div className="changes-list">
+            {fileChanges.slice(0, 3).map((change, index) => (
+              <div key={index} className="change-item">
+                <span>{change.filename}</span>
+                <span>{new Date(change.last_modified).toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="controls">
+        <div className="search-section">
+          <input
+            type="text"
+            placeholder="Search words..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="search-input"
+          />
+          
+          <select 
+            value={selectedCategory} 
+            onChange={(e) => filterByCategory(e.target.value)}
+            className="category-select"
+          >
+            <option value="All">All Categories</option>
+            {categories.map(category => (
+              <option key={category} value={category}>{category}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="action-buttons">
+          <button onClick={() => setShowAddForm(!showAddForm)} className="add-btn">
+            {showAddForm ? 'Cancel' : 'Add Word'}
+          </button>
+          <button onClick={startQuiz} className="quiz-btn">
+            Start Quiz
+          </button>
+          <button onClick={exportWords} className="export-btn">
+            Export CSV
+          </button>
+          <button onClick={fetchWords} className="refresh-btn">
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Add Word Form */}
+      {showAddForm && (
+        <div className="add-form">
+          <h3>Add New Word</h3>
+          <form onSubmit={handleAddWord}>
+            <div className="form-row">
+              <input
+                type="text"
+                placeholder="Word"
+                value={newWord.word}
+                onChange={(e) => setNewWord(prev => ({ ...prev, word: e.target.value }))}
+                required
+              />
+              <select
+                value={newWord.difficulty}
+                onChange={(e) => setNewWord(prev => ({ ...prev, difficulty: e.target.value }))}
+              >
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
+              </select>
+            </div>
+            <textarea
+              placeholder="Meaning"
+              value={newWord.meaning}
+              onChange={(e) => setNewWord(prev => ({ ...prev, meaning: e.target.value }))}
+              required
+            />
+            <textarea
+              placeholder="Example sentence (optional)"
+              value={newWord.sentence}
+              onChange={(e) => setNewWord(prev => ({ ...prev, sentence: e.target.value }))}
+            />
+            <div className="form-row">
+              <input
+                type="text"
+                placeholder="Category"
+                value={newWord.category}
+                onChange={(e) => setNewWord(prev => ({ ...prev, category: e.target.value }))}
+              />
+              <button type="submit">Add Word</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quiz Section */}
+      {quizStarted && currentQuizWord && (
+        <div className="quiz-section">
+          <h3>Quiz Mode</h3>
+          <div className="quiz-info">
+            <span>Score: {quizScore}/{quizWords.length}</span>
+            <span>Word {quizWords.findIndex(w => w.id === currentQuizWord.id) + 1}/{quizWords.length}</span>
+          </div>
+          <div className="quiz-card">
+            <h2>{currentQuizWord.word}</h2>
+            <p className="quiz-meaning">{currentQuizWord.meaning}</p>
+            {currentQuizWord.sentence && (
+              <p className="quiz-sentence">{currentQuizWord.sentence}</p>
+            )}
+            <div className="quiz-buttons">
+              <button onClick={() => handleQuizAnswer(true)} className="correct-btn">
+                I Know This
+              </button>
+              <button onClick={() => handleQuizAnswer(false)} className="incorrect-btn">
+                I Don't Know
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Words Grid */}
+      {!quizStarted && (
+        <div className="words-grid">
+          {filteredWords.map((word) => (
+            <div key={word.id} className={`word-card ${favorites.includes(word.word) ? 'favorite' : ''}`}>
+              <div className="word-header">
+                <h3>{word.word}</h3>
+                <div className="word-actions">
+                  <button 
+                    onClick={() => toggleFavorite(word)}
+                    className={`favorite-btn ${favorites.includes(word.word) ? 'active' : ''}`}
+                  >
+                    {favorites.includes(word.word) ? '❤️' : '🤍'}
+                  </button>
+                  <button 
+                    onClick={() => deleteWord(word.id)}
+                    className="delete-btn"
+                  >
+                    🗑️
+                  </button>
+                </div>
+              </div>
+              <p className="meaning">{word.meaning}</p>
+              {word.sentence && (
+                <p className="sentence">{word.sentence}</p>
+              )}
+              <div className="word-meta">
+                <span className={`difficulty ${word.difficulty.toLowerCase()}`}>
+                  {word.difficulty}
+                </span>
+                <span className="category">{word.category}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!quizStarted && filteredWords.length === 0 && (
+        <div className="no-words">
+          <p>No words found. Try adjusting your search or category filter.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
