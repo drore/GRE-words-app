@@ -1,152 +1,152 @@
 # GRE Words Application
 
-A comprehensive GRE vocabulary learning application with MySQL backend, file change detection, and manual word management features.
+A comprehensive GRE vocabulary learning application with a MySQL backend, AI-powered chat, file change detection, and manual word management features.
 
 ## Features
 
 ### Frontend (React)
-- **Dark/Light Theme Toggle** - Switch between themes with persistent preference
-- **Search & Filter** - Search words by name or meaning, filter by categories
-- **Word Management** - Add, edit, and delete words manually
-- **Favorites System** - Mark words as favorites with heart icons
-- **Quiz Mode** - Interactive quiz with 10 random words
-- **Export Functionality** - Export filtered words to CSV
-- **File Change Detection** - Real-time notifications when CSV files are updated
-- **Responsive Design** - Works on desktop and mobile devices
+- **Dark/Light Theme Toggle** – Switch between themes at any time
+- **Search & Filter** – Search words by name or meaning; filter by category
+- **Word Management** – Add and delete words through the web interface
+- **Favorites System** – Mark words as favorites with heart icons
+- **Quiz Mode** – Interactive quiz with up to 10 randomly selected words
+- **Export Functionality** – Export the current filtered word list to CSV
+- **AI Chat** – Ask vocabulary questions via the built-in OpenAI chat panel
+- **File Change Detection** – Notifications when the source CSV is updated
+- **Responsive Design** – Works on desktop and mobile devices
 
 ### Backend (Node.js + Express + MySQL)
-- **RESTful API** - Complete CRUD operations for words
-- **MySQL Database** - Persistent storage with proper schema
-- **File Watching** - Automatic CSV import when files change
-- **Search API** - Full-text search across words and meanings
-- **Category Management** - Dynamic category system
-- **File Upload** - Manual CSV import functionality
-- **Error Handling** - Comprehensive error handling and validation
+- **RESTful API** – Full CRUD operations for words
+- **MySQL Database** – Persistent storage with proper schema
+- **File Watching** – Automatic CSV import when `gre_words.csv` changes
+- **Search API** – Full-text search across words and meanings
+- **Category Management** – Dynamic category system
+- **File Upload** – Manual CSV import via `POST /api/import-csv` (CSV only)
+- **Error Handling** – Validation and structured error responses
 
 ## Prerequisites
 
-- Node.js (v14 or higher)
-- MySQL (v8.0 or higher)
+- Node.js v14 or higher
+- MySQL v8.0 or higher
 - npm or yarn
+- An [OpenAI API key](https://platform.openai.com/api-keys) (optional, for AI chat)
 
-## Setup Instructions
+## Quick Setup
 
-### 1. Database Setup
+```bash
+# From the project root
+bash setup.sh
+```
 
-First, ensure MySQL is running on your system. Then create the database:
+`setup.sh` checks for Node.js and MySQL, installs all dependencies, creates the `backend/uploads/` directory, and generates a `backend/config.env` template.
+
+## Manual Setup
+
+### 1. Database
+
+MySQL is configured automatically on first run. You can also create the database beforehand:
 
 ```sql
 CREATE DATABASE gre_words;
 ```
 
-Or the application will create it automatically on first run.
-
-### 2. Backend Setup
+### 2. Backend
 
 ```bash
-# Navigate to backend directory
-cd gre-words-app/backend
+cd backend
 
 # Install dependencies
 npm install
 
-# Configure environment variables
-# Edit config.env file with your MySQL credentials:
+# Create and edit the environment file
+# (setup.sh generates this template automatically)
+cat > config.env <<'EOF'
 DB_HOST=localhost
 DB_USER=root
 DB_PASSWORD=your_password
 DB_NAME=gre_words
 PORT=5000
+EOF
 
-# Start the backend server
+# Start the server
 npm run dev
 ```
 
 The backend will:
-- Create the database and tables automatically
-- Start watching for CSV file changes
-- Initialize the API server on port 5000
+- Create the database and tables automatically on first start
+- Begin watching `public/gre_words.csv` for changes
+- Serve the API on `http://localhost:5000/api`
 
-### 3. Frontend Setup
+### 3. Frontend
 
 ```bash
-# Navigate to frontend directory
-cd gre-words-app
-
-# Install dependencies
+# From the project root
 npm install
 
-# Start the React development server
+# Optional: set your OpenAI API key for the AI chat panel
+echo "REACT_APP_OPENAI_API_KEY=sk-..." > .env
+
 npm start
 ```
 
-The frontend will run on `http://localhost:3000`
+The frontend runs on `http://localhost:3000` and connects to the backend at `http://localhost:5000/api`.
 
-### 4. CSV File Setup
+### 4. CSV File
 
-Place your GRE words CSV file in the `public` directory as `gre_words.csv` with the following format:
+Place your GRE words CSV in `public/gre_words.csv` using this format:
 
 ```csv
 Word,Meaning,Sentence,Category,Difficulty
 Abate,To reduce in intensity or amount,The storm began to abate as the wind died down,General,Medium
 ```
 
+The backend imports this file automatically on startup and re-imports it whenever the file changes.
+
 ## API Endpoints
 
-### Words Management
-- `GET /api/words` - Get all words
-- `GET /api/words/search?q=query` - Search words
-- `GET /api/words/category/:category` - Get words by category
-- `POST /api/words` - Add new word
-- `PUT /api/words/:id` - Update word
-- `DELETE /api/words/:id` - Delete word
+### Words
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/words` | Return all words (alphabetical) |
+| `GET` | `/api/words/search?q=<query>` | Search words and meanings |
+| `GET` | `/api/words/category/:category` | Filter words by category |
+| `POST` | `/api/words` | Add a new word |
+| `PUT` | `/api/words/:id` | Update an existing word |
+| `DELETE` | `/api/words/:id` | Delete a word |
 
-### Categories
-- `GET /api/categories` - Get all categories
+### Categories & Files
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/categories` | Return all distinct categories |
+| `GET` | `/api/file-changes` | Return the 10 most recent CSV change records |
+| `POST` | `/api/import-csv` | Upload and import a CSV file (multipart `csv` field) |
 
-### File Management
-- `GET /api/file-changes` - Get recent file changes
-- `POST /api/import-csv` - Manual CSV import
+## AI Chat
 
-## File Change Detection
+The built-in chat panel uses the OpenAI Chat Completions API (model `gpt-3.5-turbo`). To enable it:
 
-The application automatically monitors the CSV file for changes:
+1. Obtain an API key from [platform.openai.com](https://platform.openai.com/api-keys).
+2. Create a `.env` file in the project root:
+   ```
+   REACT_APP_OPENAI_API_KEY=sk-...
+   ```
+3. Restart the frontend (`npm start`).
 
-1. **Real-time Monitoring** - Uses `chokidar` to watch for file changes
-2. **Automatic Import** - When CSV changes, words are automatically imported
-3. **Change Tracking** - File changes are logged in the database
-4. **Frontend Notifications** - Users see recent file changes in the UI
+> **Note:** The API key is included in the browser bundle. Do **not** commit your `.env` file or share the key publicly. Keep usage within OpenAI's terms of service.
 
-## Manual Word Addition
+## Python Utility
 
-Users can add words manually through the web interface:
+`101_words.py` is a standalone script that pretty-prints every word from `101_words_GRE.csv`:
 
-1. Click "Add Word" button
-2. Fill in the form with:
-   - Word (required)
-   - Meaning (required)
-   - Example sentence (optional)
-   - Category (defaults to "General")
-   - Difficulty level (Easy/Medium/Hard)
-3. Submit to save to database
-
-## Development
-
-### Backend Development
 ```bash
-cd backend
-npm run dev  # Uses nodemon for auto-restart
+python 101_words.py
 ```
 
-### Frontend Development
-```bash
-npm start  # Runs on http://localhost:3000
-```
+Expected CSV format: `Word,Meaning,Example sentence` (header row required).
 
-### Database Schema
+## Database Schema
 
 ```sql
--- Words table
 CREATE TABLE words (
   id INT AUTO_INCREMENT PRIMARY KEY,
   word VARCHAR(255) NOT NULL UNIQUE,
@@ -158,7 +158,6 @@ CREATE TABLE words (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
--- File changes tracking
 CREATE TABLE file_changes (
   id INT AUTO_INCREMENT PRIMARY KEY,
   filename VARCHAR(255) NOT NULL,
@@ -168,54 +167,15 @@ CREATE TABLE file_changes (
 );
 ```
 
-## Features in Detail
-
-### Quiz Mode
-- Random selection of 10 words
-- Simple "I Know This" / "I Don't Know" interface
-- Score tracking
-- Excludes favorited words from quiz pool
-
-### Export Functionality
-- Exports current filtered words to CSV
-- Includes all word data (word, meaning, sentence, category, difficulty)
-- Proper CSV formatting with quoted fields
-
-### Search & Filter
-- Real-time search as you type
-- Search across word names and meanings
-- Category-based filtering
-- Combined search and filter functionality
-
-### Responsive Design
-- Mobile-friendly interface
-- Adaptive grid layout
-- Touch-friendly buttons and controls
-- Optimized for both desktop and mobile use
-
 ## Troubleshooting
 
-### Common Issues
-
-1. **Backend Connection Error**
-   - Check MySQL is running
-   - Verify database credentials in `config.env`
-   - Ensure port 5000 is available
-
-2. **Frontend Can't Connect to Backend**
-   - Verify backend is running on port 5000
-   - Check CORS settings
-   - Ensure API_BASE_URL is correct in App.js
-
-3. **CSV Import Issues**
-   - Check CSV format matches expected structure
-   - Ensure proper quoting of fields with commas
-   - Verify file encoding is UTF-8
-
-4. **File Change Detection Not Working**
-   - Check file permissions
-   - Verify CSV file path is correct
-   - Restart backend server
+| Symptom | Likely cause | Fix |
+|---------|-------------|-----|
+| Backend connection error | MySQL not running or wrong credentials | Check MySQL status; verify `backend/config.env` |
+| Frontend can't reach backend | Backend not running or wrong port | Ensure backend runs on port 5000; check `API_BASE_URL` in `src/App.js` |
+| CSV import fails | Wrong format or encoding | Confirm UTF-8 encoding and the expected column order |
+| File change detection silent | Wrong file path or permissions | Verify `public/gre_words.csv` exists and is readable |
+| AI chat shows key error | Missing `.env` key | Add `REACT_APP_OPENAI_API_KEY` to `.env` and restart the dev server |
 
 ## Contributing
 
@@ -227,4 +187,4 @@ CREATE TABLE file_changes (
 
 ## License
 
-This project is open source and available under the MIT License.
+This project is open source and available under the [MIT License](LICENSE).
