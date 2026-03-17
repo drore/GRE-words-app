@@ -29,6 +29,7 @@ function App() {
   const [error, setError] = useState(null);
   const [importing, setImporting] = useState(false);
   const [showImportHelp, setShowImportHelp] = useState(false);
+  const [currentView, setCurrentView] = useState('words'); // 'words' or 'chat'
 
   // Fetch words from API
   const fetchWords = useCallback(async () => {
@@ -292,19 +293,45 @@ function App() {
   return (
     <div className={`app ${darkMode ? 'dark' : 'light'}`}>
       <header className="header">
-        <h1>GRE Words</h1>
-        <button 
-          className="theme-toggle"
-          onClick={() => setDarkMode(!darkMode)}
-        >
-          {darkMode ? '☀️' : '🌙'}
-        </button>
+        <div className="header-left">
+          <h1>GRE Words</h1>
+          <span className="header-subtitle">Master Your Vocabulary</span>
+        </div>
+        <div className="header-right">
+          <nav className="header-nav">
+            <button 
+              className={`nav-btn ${currentView === 'words' ? 'active' : ''}`}
+              onClick={() => setCurrentView('words')}
+            >
+              📚 Words
+            </button>
+            <button 
+              className={`nav-btn ${currentView === 'chat' ? 'active' : ''}`}
+              onClick={() => setCurrentView('chat')}
+            >
+              💬 AI Chat
+            </button>
+          </nav>
+          <button 
+            className="theme-toggle"
+            onClick={() => setDarkMode(!darkMode)}
+          >
+            {darkMode ? '☀️' : '🌙'}
+          </button>
+        </div>
       </header>
 
-      {/* Pass darkMode to ChatWithAI */}
-      <ChatWithAI darkMode={darkMode} />
+      {/* Chat Page */}
+      {currentView === 'chat' && (
+        <div className="page-container chat-page">
+          <ChatWithAI darkMode={darkMode} />
+        </div>
+      )}
 
-      <div className="controls">
+      {/* Words Page */}
+      {currentView === 'words' && (
+        <div className="page-container words-page">
+          <div className="controls">
         <div className="search-section">
           <input
             type="text"
@@ -515,6 +542,8 @@ Ephemeral,"lasting briefly","The flowers' beauty was ephemeral.",Nature,Medium`}
       {!quizStarted && filteredWords.length === 0 && (
         <div className="no-words">
           <p>{showFavorites ? 'No favorite words yet. Click the heart icon on words to add them to favorites!' : 'No words found. Try adjusting your search or category filter.'}</p>
+        </div>
+      )}
         </div>
       )}
     </div>
