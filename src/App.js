@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 import ChatWithAI from './components/ChatWithAI';
 
-const API_BASE_URL = 'http://localhost:5001/api';
+const API_BASE_URL = 'http://localhost:5000/api';
 
 function App() {
   const [words, setWords] = useState([]);
@@ -29,7 +29,7 @@ function App() {
   const [error, setError] = useState(null);
 
   // Fetch words from API
-  const fetchWords = async () => {
+  const fetchWords = useCallback(async () => {
     try {
       setLoading(true);
       const response = await fetch(`${API_BASE_URL}/words`);
@@ -42,10 +42,10 @@ function App() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Fetch categories from API
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/categories`);
       if (!response.ok) throw new Error('Failed to fetch categories');
@@ -54,10 +54,10 @@ function App() {
     } catch (err) {
       console.error('Error fetching categories:', err);
     }
-  };
+  }, []);
 
-  // Fetch file changes
-  const fetchFileChanges = async () => {
+  // Fetch recent CSV file-change records from the backend
+  const fetchFileChanges = useCallback(async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/file-changes`);
       if (!response.ok) throw new Error('Failed to fetch file changes');
@@ -66,7 +66,7 @@ function App() {
     } catch (err) {
       console.error('Error fetching file changes:', err);
     }
-  };
+  }, []);
 
   // Add new word
   const addWord = async (wordData) => {
@@ -78,12 +78,12 @@ function App() {
         },
         body: JSON.stringify(wordData),
       });
-      
+
       if (!response.ok) {
         const errorData = await response.json();
         throw new Error(errorData.error || 'Failed to add word');
       }
-      
+
       const newWordData = await response.json();
       setWords(prev => [...prev, newWordData]);
       setFilteredWords(prev => [...prev, newWordData]);
@@ -103,14 +103,14 @@ function App() {
   // Delete word
   const deleteWord = async (id) => {
     if (!window.confirm('Are you sure you want to delete this word?')) return;
-    
+
     try {
       const response = await fetch(`${API_BASE_URL}/words/${id}`, {
         method: 'DELETE',
       });
-      
+
       if (!response.ok) throw new Error('Failed to delete word');
-      
+
       setWords(prev => prev.filter(word => word.id !== id));
       setFilteredWords(prev => prev.filter(word => word.id !== id));
     } catch (err) {
@@ -118,13 +118,13 @@ function App() {
     }
   };
 
-  // Search words
-  const searchWords = async (query) => {
+  // Search words via the backend search API
+  const searchWords = useCallback(async (query) => {
     if (!query.trim()) {
       fetchWords();
       return;
     }
-    
+
     try {
       const response = await fetch(`${API_BASE_URL}/words/search?q=${encodeURIComponent(query)}`);
       if (!response.ok) throw new Error('Failed to search words');
@@ -133,10 +133,10 @@ function App() {
     } catch (err) {
       console.error('Error searching words:', err);
     }
-  };
+  }, [fetchWords]);
 
-  // Filter by category
-  const filterByCategory = async (category) => {
+  // Filter words by the selected category
+  const filterByCategory = useCallback(async (category) => {
     setSelectedCategory(category);
     if (category === 'All') {
       setFilteredWords(words);
@@ -150,18 +150,18 @@ function App() {
         console.error('Error fetching category words:', err);
       }
     }
-  };
+  }, [words]);
 
   useEffect(() => {
     fetchWords();
     fetchCategories();
     fetchFileChanges();
-    
-    // Set up interval to check for file changes
-    const interval = setInterval(fetchFileChanges, 30000); // Check every 30 seconds
-    
+
+    // Check for file changes every 30 seconds
+    const interval = setInterval(fetchFileChanges, 30000);
+
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchWords, fetchCategories, fetchFileChanges]);
 
   useEffect(() => {
     if (searchTerm) {
@@ -169,7 +169,7 @@ function App() {
     } else {
       filterByCategory(selectedCategory);
     }
-  }, [searchTerm, selectedCategory]);
+  }, [searchTerm, selectedCategory, searchWords, filterByCategory]);
 
   const toggleFavorite = (word) => {
     setFavorites(prev => 
@@ -181,9 +181,15 @@ function App() {
 
   const startQuiz = () => {
     const availableWords = words.filter(word => !favorites.includes(word.word));
-    const shuffled = availableWords.sort(() => 0.5 - Math.random()).slice(0, 10);
-    setQuizWords(shuffled);
-    setCurrentQuizWord(shuffled[0]);
+    // Fisher-Yates shuffle for an unbiased random ordering
+    const shuffled = [...availableWords];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    const selected = shuffled.slice(0, 10);
+    setQuizWords(selected);
+    setCurrentQuizWord(selected[0]);
     setQuizScore(0);
     setQuizStarted(true);
   };

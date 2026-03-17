@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
+test('renders the loading state on initial mount', () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  // Before the backend responds the app shows a loading indicator
+  const loadingEl = screen.getByText(/loading words/i);
+  expect(loadingEl).toBeInTheDocument();
 });
