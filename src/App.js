@@ -12,6 +12,7 @@ function App() {
   const [categories, setCategories] = useState([]);
   const [darkMode, setDarkMode] = useState(true);
   const [favorites, setFavorites] = useState([]);
+  const [showFavorites, setShowFavorites] = useState(false);
   const [quizWords, setQuizWords] = useState([]);
   const [currentQuizWord, setCurrentQuizWord] = useState(null);
   const [quizScore, setQuizScore] = useState(0);
@@ -24,9 +25,10 @@ function App() {
     category: 'General',
     difficulty: 'Medium'
   });
-  const [fileChanges, setFileChanges] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [showImportHelp, setShowImportHelp] = useState(false);
 
   // Fetch words from API
   const fetchWords = useCallback(async () => {
@@ -53,18 +55,6 @@ function App() {
       setCategories(data);
     } catch (err) {
       console.error('Error fetching categories:', err);
-    }
-  }, []);
-
-  // Fetch recent CSV file-change records from the backend
-  const fetchFileChanges = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/file-changes`);
-      if (!response.ok) throw new Error('Failed to fetch file changes');
-      const data = await response.json();
-      setFileChanges(data);
-    } catch (err) {
-      console.error('Error fetching file changes:', err);
     }
   }, []);
 
@@ -155,13 +145,7 @@ function App() {
   useEffect(() => {
     fetchWords();
     fetchCategories();
-    fetchFileChanges();
-
-    // Check for file changes every 30 seconds
-    const interval = setInterval(fetchFileChanges, 30000);
-
-    return () => clearInterval(interval);
-  }, [fetchWords, fetchCategories, fetchFileChanges]);
+  }, [fetchWords, fetchCategories]);
 
   useEffect(() => {
     if (searchTerm) {
@@ -177,6 +161,18 @@ function App() {
         ? prev.filter(w => w !== word.word)
         : [...prev, word.word]
     );
+  };
+
+  const toggleShowFavorites = () => {
+    setShowFavorites(prev => !prev);
+    if (!showFavorites) {
+      // Show only favorites
+      const favoriteWords = words.filter(word => favorites.includes(word.word));
+      setFilteredWords(favoriteWords);
+    } else {
+      // Show all words (reset to current category)
+      filterByCategory(selectedCategory);
+    }
   };
 
   const startQuiz = () => {
@@ -237,6 +233,42 @@ function App() {
     addWord(newWord);
   };
 
+  const handleImportCSV = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.csv')) {
+      alert('Please select a CSV file');
+      return;
+    }
+
+    setImporting(true);
+    const formData = new FormData();
+    formData.append('csv', file);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/import-csv`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to import CSV');
+      }
+
+      const result = await response.json();
+      alert(result.message || 'CSV imported successfully!');
+      fetchWords();
+      fetchCategories();
+    } catch (err) {
+      alert('Error importing CSV: ' + err.message);
+    } finally {
+      setImporting(false);
+      event.target.value = ''; // Reset file input
+    }
+  };
+
   if (loading) {
     return (
       <div className={`app ${darkMode ? 'dark' : 'light'}`}>
@@ -272,21 +304,6 @@ function App() {
       {/* Pass darkMode to ChatWithAI */}
       <ChatWithAI darkMode={darkMode} />
 
-      {/* File Changes Notification */}
-      {fileChanges.length > 0 && (
-        <div className="file-changes">
-          <h3>📁 Recent File Changes</h3>
-          <div className="changes-list">
-            {fileChanges.slice(0, 3).map((change, index) => (
-              <div key={index} className="change-item">
-                <span>{change.filename}</span>
-                <span>{new Date(change.last_modified).toLocaleString()}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className="controls">
         <div className="search-section">
           <input
@@ -313,6 +330,25 @@ function App() {
           <button onClick={() => setShowAddForm(!showAddForm)} className="add-btn">
             {showAddForm ? 'Cancel' : 'Add Word'}
           </button>
+          <label className="import-btn" title="Import words from CSV file">
+            {importing ? 'Importing...' : 'Import CSV'}
+            <input
+              type="file"
+              accept=".csv"
+              onChange={handleImportCSV}
+              style={{ display: 'none' }}
+              disabled={importing}
+            />
+          </label>
+          <button onClick={() => setShowImportHelp(!showImportHelp)} className="help-btn">
+            {showImportHelp ? 'Hide Help' : 'CSV Format'}
+          </button>
+          <button 
+            onClick={toggleShowFavorites} 
+            className={`favorites-view-btn ${showFavorites ? 'active' : ''}`}
+          >
+            {showFavorites ? 'Show All' : `Favorites (${favorites.length})`}
+          </button>
           <button onClick={startQuiz} className="quiz-btn">
             Start Quiz
           </button>
@@ -324,6 +360,40 @@ function App() {
           </button>
         </div>
       </div>
+
+      {/* CSV Import Help Section */}
+      {showImportHelp && (
+        <div className="import-help">
+          <h3>CSV Import Format</h3>
+          <p>Your CSV file must include the following columns in this order:</p>
+          <div className="format-example">
+            <code>word,meaning,sentence,category,difficulty</code>
+          </div>
+          <ul className="format-rules">
+            <li><strong>word</strong> (required): The vocabulary word</li>
+            <li><strong>meaning</strong> (required): Definition of the word</li>
+            <li><strong>sentence</strong> (optional): Example sentence using the word</li>
+            <li><strong>category</strong> (optional): Word category (default: "General")</li>
+            <li><strong>difficulty</strong> (optional): Easy, Medium, or Hard (default: "Medium")</li>
+          </ul>
+          <p className="format-note">
+            <strong>Important:</strong> Both word and meaning are required. Rows without these will be skipped.
+          </p>
+          <div className="format-example-full">
+            <h4>Example CSV Content:</h4>
+            <pre>{`word,meaning,sentence,category,difficulty
+Ubiquitous,"present everywhere","Smartphones are ubiquitous in modern society.",Technology,Easy
+Ephemeral,"lasting briefly","The flowers' beauty was ephemeral.",Nature,Medium`}</pre>
+          </div>
+          <a 
+            href="/csv_template.csv" 
+            download 
+            className="download-template-btn"
+          >
+            Download Template CSV
+          </a>
+        </div>
+      )}
 
       {/* Add Word Form */}
       {showAddForm && (
@@ -399,44 +469,52 @@ function App() {
 
       {/* Words Grid */}
       {!quizStarted && (
-        <div className="words-grid">
-          {filteredWords.map((word) => (
-            <div key={word.id} className={`word-card ${favorites.includes(word.word) ? 'favorite' : ''}`}>
-              <div className="word-header">
-                <h3>{word.word}</h3>
-                <div className="word-actions">
-                  <button 
-                    onClick={() => toggleFavorite(word)}
-                    className={`favorite-btn ${favorites.includes(word.word) ? 'active' : ''}`}
-                  >
-                    {favorites.includes(word.word) ? '❤️' : '🤍'}
-                  </button>
-                  <button 
-                    onClick={() => deleteWord(word.id)}
-                    className="delete-btn"
-                  >
-                    🗑️
-                  </button>
+        <>
+          {showFavorites && (
+            <div className="favorites-header">
+              <h2>My Favorite Words ({favorites.length})</h2>
+              <p>Words you've marked as favorites appear here</p>
+            </div>
+          )}
+          <div className="words-grid">
+            {filteredWords.map((word) => (
+              <div key={word.id} className={`word-card ${favorites.includes(word.word) ? 'favorite' : ''}`}>
+                <div className="word-header">
+                  <h3>{word.word}</h3>
+                  <div className="word-actions">
+                    <button 
+                      onClick={() => toggleFavorite(word)}
+                      className={`favorite-btn ${favorites.includes(word.word) ? 'active' : ''}`}
+                    >
+                      {favorites.includes(word.word) ? '❤️' : '🤍'}
+                    </button>
+                    <button 
+                      onClick={() => deleteWord(word.id)}
+                      className="delete-btn"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                </div>
+                <p className="meaning">{word.meaning}</p>
+                {word.sentence && (
+                  <p className="sentence">{word.sentence}</p>
+                )}
+                <div className="word-meta">
+                  <span className={`difficulty ${word.difficulty.toLowerCase()}`}>
+                    {word.difficulty}
+                  </span>
+                  <span className="category">{word.category}</span>
                 </div>
               </div>
-              <p className="meaning">{word.meaning}</p>
-              {word.sentence && (
-                <p className="sentence">{word.sentence}</p>
-              )}
-              <div className="word-meta">
-                <span className={`difficulty ${word.difficulty.toLowerCase()}`}>
-                  {word.difficulty}
-                </span>
-                <span className="category">{word.category}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
 
       {!quizStarted && filteredWords.length === 0 && (
         <div className="no-words">
-          <p>No words found. Try adjusting your search or category filter.</p>
+          <p>{showFavorites ? 'No favorite words yet. Click the heart icon on words to add them to favorites!' : 'No words found. Try adjusting your search or category filter.'}</p>
         </div>
       )}
     </div>

@@ -8,20 +8,23 @@ A comprehensive GRE vocabulary learning application with a MySQL backend, AI-pow
 - **Dark/Light Theme Toggle** – Switch between themes at any time
 - **Search & Filter** – Search words by name or meaning; filter by category
 - **Word Management** – Add and delete words through the web interface
+- **CSV Import** – Import words from CSV files with validation
 - **Favorites System** – Mark words as favorites with heart icons
 - **Quiz Mode** – Interactive quiz with up to 10 randomly selected words
 - **Export Functionality** – Export the current filtered word list to CSV
 - **AI Chat** – Ask vocabulary questions via the built-in OpenAI chat panel
 - **File Change Detection** – Notifications when the source CSV is updated
+- **Import Help** – Built-in documentation for CSV format requirements
 - **Responsive Design** – Works on desktop and mobile devices
 
 ### Backend (Node.js + Express + MySQL)
 - **RESTful API** – Full CRUD operations for words
 - **MySQL Database** – Persistent storage with proper schema
-- **File Watching** – Automatic CSV import when `gre_words.csv` changes
+- **File Watching** – Automatic CSV import when `101_words_GRE.csv` changes
 - **Search API** – Full-text search across words and meanings
 - **Category Management** – Dynamic category system
 - **File Upload** – Manual CSV import via `POST /api/import-csv` (CSV only)
+- **Data Validation** – Ensures word and meaning are present before import
 - **Error Handling** – Validation and structured error responses
 
 ## Prerequisites
@@ -33,12 +36,24 @@ A comprehensive GRE vocabulary learning application with a MySQL backend, AI-pow
 
 ## Quick Setup
 
+### On Linux/macOS
 ```bash
 # From the project root
 bash setup.sh
 ```
 
-`setup.sh` checks for Node.js and MySQL, installs all dependencies, creates the `backend/uploads/` directory, and generates a `backend/config.env` template.
+### On Windows
+```powershell
+# From the project root (PowerShell)
+.\setup.ps1
+```
+
+Or using Command Prompt:
+```cmd
+setup.bat
+```
+
+The setup script checks for Node.js and MySQL, installs all dependencies, creates the `backend/uploads/` directory, and generates a `backend/config.env` template.
 
 ## Manual Setup
 
@@ -74,7 +89,8 @@ npm run dev
 
 The backend will:
 - Create the database and tables automatically on first start
-- Begin watching `public/gre_words.csv` for changes
+- Begin watching `public/101_words_GRE.csv` for changes
+- Import initial words from the CSV file
 - Serve the API on `http://localhost:5000/api`
 
 ### 3. Frontend
@@ -93,14 +109,36 @@ The frontend runs on `http://localhost:3000` and connects to the backend at `htt
 
 ### 4. CSV File
 
-Place your GRE words CSV in `public/gre_words.csv` using this format:
+The application comes with a sample CSV file at `public/101_words_GRE.csv` with 101 GRE words. This file is automatically imported when the backend starts.
+
+#### CSV Format
+
+Your CSV file must follow this format:
 
 ```csv
-Word,Meaning,Sentence,Category,Difficulty
-Abate,To reduce in intensity or amount,The storm began to abate as the wind died down,General,Medium
+word,meaning,sentence,category,difficulty
+Ubiquitous,"present everywhere","Smartphones are ubiquitous.",Technology,Easy
+Ephemeral,"lasting briefly","The beauty was ephemeral.",Nature,Medium
 ```
 
-The backend imports this file automatically on startup and re-imports it whenever the file changes.
+**Requirements:**
+- **word** (required): The vocabulary word
+- **meaning** (required): Definition of the word
+- **sentence** (optional): Example sentence
+- **category** (optional): Word category (default: "General")
+- **difficulty** (optional): Easy, Medium, or Hard (default: "Medium")
+
+**Important:** Rows without both word and meaning will be skipped during import.
+
+You can download a template CSV from the application by clicking "CSV Format" → "Download Template CSV".
+
+#### Importing Words
+
+There are three ways to import words:
+
+1. **Automatic Import**: Place your CSV at `public/101_words_GRE.csv` and restart the backend
+2. **File Watching**: Modify `public/101_words_GRE.csv` while the backend is running
+3. **Manual Import**: Use the "Import CSV" button in the web interface to upload any CSV file
 
 ## API Endpoints
 
@@ -173,9 +211,11 @@ CREATE TABLE file_changes (
 |---------|-------------|-----|
 | Backend connection error | MySQL not running or wrong credentials | Check MySQL status; verify `backend/config.env` |
 | Frontend can't reach backend | Backend not running or wrong port | Ensure backend runs on port 5000; check `API_BASE_URL` in `src/App.js` |
-| CSV import fails | Wrong format or encoding | Confirm UTF-8 encoding and the expected column order |
-| File change detection silent | Wrong file path or permissions | Verify `public/gre_words.csv` exists and is readable |
+| CSV import fails | Wrong format or encoding | Confirm UTF-8 encoding and required columns (word, meaning) |
+| No initial words loaded | Wrong CSV filename or path | Verify `public/101_words_GRE.csv` exists |
+| File change detection silent | Wrong file path or permissions | Verify `public/101_words_GRE.csv` exists and is readable |
 | AI chat shows key error | Missing `.env` key | Add `REACT_APP_OPENAI_API_KEY` to `.env` and restart the dev server |
+| Import skips rows | Missing word or meaning | Check that each row has both word and meaning fields populated |
 
 ## Contributing
 

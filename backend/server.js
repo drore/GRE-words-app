@@ -106,17 +106,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // Create file_changes table for tracking CSV updates
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS file_changes (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        filename VARCHAR(255) NOT NULL,
-        last_modified TIMESTAMP,
-        file_size BIGINT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
     console.log('Database initialized successfully');
   } finally {
     connection.release();
@@ -126,6 +115,7 @@ async function initializeDatabase() {
 /**
  * Parses CSV text into an array of word objects.
  * Handles quoted fields that may contain commas.
+ * Removes duplicate words (case-insensitive).
  * @param {string} csvContent - Raw CSV text.
  * @returns {{ word: string, meaning: string, sentence: string, category: string, difficulty: string }[]}
  */
@@ -133,6 +123,8 @@ function parseCSV(csvContent) {
   const lines = csvContent.split('\n');
   const headers = lines[0].split(',').map(h => h.trim());
   const words = [];
+  const seenWords = new Set();
+  let duplicateCount = 0;
   
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() === '') continue;
@@ -155,50 +147,86 @@ function parseCSV(csvContent) {
     }
     values.push(current.trim());
     
-    if (values.length >= 3) {
+    // Only include words that have both word and meaning
+    const word = values[0] ? values[0].replace(/"/g, '').trim() : '';
+    const meaning = values[1] ? values[1].replace(/"/g, '').trim() : '';
+    
+    if (word && meaning) {
+      // Check for duplicates (case-insensitive)
+      const wordLower = word.toLowerCase();
+      if (seenWords.has(wordLower)) {
+        console.log(`Skipping row ${i + 1}: Duplicate word "${word}"`);
+        duplicateCount++;
+        continue;
+      }
+      
+      seenWords.add(wordLower);
       words.push({
-        word: values[0].replace(/"/g, ''),
-        meaning: values[1].replace(/"/g, ''),
-        sentence: values[2].replace(/"/g, ''),
-        category: values[3] ? values[3].replace(/"/g, '') : 'General',
-        difficulty: values[4] ? values[4].replace(/"/g, '') : 'Medium'
+        word: word,
+        meaning: meaning,
+        sentence: values[2] ? values[2].replace(/"/g, '').trim() : '',
+        category: values[3] ? values[3].replace(/"/g, '').trim() : 'General',
+        difficulty: values[4] ? values[4].replace(/"/g, '').trim() : 'Medium'
       });
+    } else {
+      console.log(`Skipping row ${i + 1}: Missing word or meaning`);
     }
   }
   
-  console.log(`Parsed ${words.length} words from CSV`);
+  console.log(`Parsed ${words.length} words from CSV (${duplicateCount} duplicates skipped)`);
   return words;
 }
 
 /**
- * Reads a CSV file from disk and upserts its words into the database.
- * Existing words are updated; new words are inserted.
+ * Reads a CSV file from disk and inserts new words into the database.
+ * Skips words that already exist in the database.
  * @param {string} csvPath - Absolute path to the CSV file.
+ * @returns {Promise<{inserted: number, skipped: number}>} Import statistics
  */
 async function importWordsFromCSV(csvPath) {
   try {
     const csvContent = fs.readFileSync(csvPath, 'utf-8');
     const words = parseCSV(csvContent);
     const connection = await pool.getConnection();
+    
+    let insertedCount = 0;
+    let skippedCount = 0;
 
     try {
       for (const word of words) {
         try {
+          // Check if word already exists
+          const [existing] = await connection.execute(
+            'SELECT id FROM words WHERE LOWER(word) = LOWER(?)',
+            [word.word]
+          );
+          
+          if (existing.length > 0) {
+            console.log(`Skipping duplicate word: ${word.word}`);
+            skippedCount++;
+            continue;
+          }
+          
+          // Insert new word
           await connection.execute(
-            'INSERT INTO words (word, meaning, sentence, category, difficulty) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE meaning = VALUES(meaning), sentence = VALUES(sentence), category = VALUES(category), difficulty = VALUES(difficulty)',
+            'INSERT INTO words (word, meaning, sentence, category, difficulty) VALUES (?, ?, ?, ?, ?)',
             [word.word, word.meaning, word.sentence, word.category, word.difficulty]
           );
+          insertedCount++;
         } catch (error) {
           console.error(`Error inserting word ${word.word}:`, error);
+          skippedCount++;
         }
       }
     } finally {
       connection.release();
     }
 
-    console.log(`Imported ${words.length} words from CSV`);
+    console.log(`Import complete: ${insertedCount} words inserted, ${skippedCount} skipped (duplicates or errors)`);
+    return { inserted: insertedCount, skipped: skippedCount };
   } catch (error) {
     console.error('Error importing CSV:', error);
+    throw error;
   }
 }
 
@@ -206,33 +234,26 @@ async function importWordsFromCSV(csvPath) {
  * Watches the public CSV file for changes and automatically re-imports words.
  */
 function setupFileWatcher() {
-  const csvPath = path.join(__dirname, '../public/gre_words.csv');
+  const csvPath = path.join(__dirname, '../public/101_words_GRE.csv');
   
   const watcher = chokidar.watch(csvPath, {
     persistent: true,
     ignoreInitial: false
   });
   
-  watcher.on('change', async (filePath) => {
-    console.log(`CSV file changed: ${filePath}`);
+  // Handle both initial load and changes
+  const handleFileEvent = async (filePath) => {
+    console.log(`CSV file detected: ${filePath}`);
     try {
-      const stats = fs.statSync(filePath);
-      const connection = await pool.getConnection();
-      
-      // Record file change
-      await connection.execute(
-        'INSERT INTO file_changes (filename, last_modified, file_size) VALUES (?, ?, ?)',
-        [path.basename(filePath), stats.mtime, stats.size]
-      );
-      
-      connection.release();
-      
-      // Import updated words
+      // Import words from CSV
       await importWordsFromCSV(filePath);
     } catch (error) {
-      console.error('Error handling file change:', error);
+      console.error('Error handling file event:', error);
     }
-  });
+  };
+  
+  watcher.on('add', handleFileEvent);
+  watcher.on('change', handleFileEvent);
   
   watcher.on('error', error => {
     console.error('File watcher error:', error);
@@ -384,21 +405,6 @@ app.delete('/api/words/:id', async (req, res) => {
   }
 });
 
-// Get file changes
-app.get('/api/file-changes', async (req, res) => {
-  try {
-    const connection = await pool.getConnection();
-    const [rows] = await connection.execute(
-      'SELECT * FROM file_changes ORDER BY created_at DESC LIMIT 10'
-    );
-    connection.release();
-    res.json(rows);
-  } catch (error) {
-    console.error('Error fetching file changes:', error);
-    res.status(500).json({ error: 'Failed to fetch file changes' });
-  }
-});
-
 // Manual CSV import endpoint
 app.post('/api/import-csv', upload.single('csv'), async (req, res) => {
   try {
@@ -406,15 +412,19 @@ app.post('/api/import-csv', upload.single('csv'), async (req, res) => {
       return res.status(400).json({ error: 'No CSV file uploaded' });
     }
 
-    await importWordsFromCSV(req.file.path);
+    const result = await importWordsFromCSV(req.file.path);
 
     // Clean up uploaded file
     fs.unlinkSync(req.file.path);
 
-    res.json({ message: 'CSV imported successfully' });
+    res.json({ 
+      message: `CSV imported successfully! ${result.inserted} words added, ${result.skipped} duplicates skipped.`,
+      inserted: result.inserted,
+      skipped: result.skipped
+    });
   } catch (error) {
     console.error('Error importing CSV:', error);
-    res.status(500).json({ error: 'Failed to import CSV' });
+    res.status(500).json({ error: 'Failed to import CSV: ' + error.message });
   }
 });
 

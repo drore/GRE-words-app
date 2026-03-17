@@ -60,35 +60,6 @@ body {
   transform: scale(1.05);
 }
 
-/* File Changes Notification */
-.file-changes {
-  background: linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%);
-  margin: 1rem 2rem;
-  padding: 1rem;
-  border-radius: 10px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-}
-
-.file-changes h3 {
-  margin-bottom: 0.5rem;
-  color: #333;
-}
-
-.changes-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.change-item {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.5rem;
-  background: rgba(255, 255, 255, 0.7);
-  border-radius: 5px;
-  font-size: 0.9rem;
-}
-
 /* Controls */
 .controls {
   padding: 1rem 2rem;
@@ -166,6 +137,41 @@ body {
 .add-btn {
   background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
   color: white;
+}
+
+.import-btn {
+  padding: 0.75rem 1.5rem;
+  border: none;
+  border-radius: 25px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  display: inline-block;
+}
+
+.import-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+}
+
+.help-btn {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+  color: white;
+}
+
+.favorites-view-btn {
+  background: linear-gradient(135deg, #ff6b6b 0%, #ee5a6f 100%);
+  color: white;
+}
+
+.favorites-view-btn.active {
+  background: linear-gradient(135deg, #56ab2f 0%, #a8e6cf 100%);
+  box-shadow: 0 0 0 3px rgba(86, 171, 47, 0.2);
 }
 
 .quiz-btn {
@@ -374,6 +380,28 @@ body {
   box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
 }
 
+/* Favorites Header */
+.favorites-header {
+  margin: 1rem 2rem 0 2rem;
+  padding: 1.5rem 2rem;
+  background: linear-gradient(135deg, #ff6b6b 0%, #ee5a6f 100%);
+  border-radius: 15px;
+  text-align: center;
+  color: white;
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.1);
+}
+
+.favorites-header h2 {
+  font-size: 1.8rem;
+  margin-bottom: 0.5rem;
+  font-weight: 700;
+}
+
+.favorites-header p {
+  font-size: 1rem;
+  opacity: 0.9;
+}
+
 /* Words Grid */
 .words-grid {
   display: grid;
@@ -572,6 +600,164 @@ body {
 
 .app.dark .no-words {
   color: #ccc;
+}
+
+/* Import Help Section */
+.import-help {
+  margin: 1rem 2rem;
+  padding: 2rem;
+  background: white;
+  border-radius: 15px;
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.1);
+  border-left: 5px solid #667eea;
+}
+
+.app.dark .import-help {
+  background: #2a2a2a;
+  color: white;
+}
+
+.import-help h3 {
+  font-size: 1.5rem;
+  margin-bottom: 1rem;
+  color: #333;
+}
+
+.app.dark .import-help h3 {
+  color: white;
+}
+
+.import-help h4 {
+  font-size: 1.1rem;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+  color: #555;
+}
+
+.app.dark .import-help h4 {
+  color: #ccc;
+}
+
+.import-help p {
+  margin-bottom: 1rem;
+  line-height: 1.6;
+  color: #555;
+}
+
+.app.dark .import-help p {
+  color: #ccc;
+}
+
+.format-example {
+  background: #f8f9fa;
+  padding: 1rem;
+  border-radius: 8px;
+  margin: 1rem 0;
+  border-left: 3px solid #667eea;
+}
+
+.app.dark .format-example {
+  background: #3a3a3a;
+}
+
+.format-example code {
+  font-family: 'Courier New', monospace;
+  font-size: 0.95rem;
+  color: #667eea;
+  font-weight: 600;
+}
+
+.app.dark .format-example code {
+  color: #8fa5ff;
+}
+
+.format-rules {
+  list-style: none;
+  padding-left: 0;
+  margin: 1rem 0;
+}
+
+.format-rules li {
+  padding: 0.5rem 0;
+  padding-left: 1.5rem;
+  position: relative;
+  line-height: 1.6;
+  color: #555;
+}
+
+.app.dark .format-rules li {
+  color: #ccc;
+}
+
+.format-rules li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: #667eea;
+  font-weight: bold;
+}
+
+.format-rules strong {
+  color: #333;
+  font-weight: 600;
+}
+
+.app.dark .format-rules strong {
+  color: white;
+}
+
+.format-note {
+  background: #fff3cd;
+  padding: 1rem;
+  border-radius: 8px;
+  border-left: 3px solid #ffc107;
+  margin: 1rem 0;
+  color: #856404;
+}
+
+.app.dark .format-note {
+  background: #3a3020;
+  color: #ffd966;
+  border-left-color: #ffd966;
+}
+
+.format-example-full {
+  margin: 1.5rem 0;
+}
+
+.format-example-full pre {
+  background: #f8f9fa;
+  padding: 1rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-family: 'Courier New', monospace;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #333;
+  border: 1px solid #ddd;
+}
+
+.app.dark .format-example-full pre {
+  background: #3a3a3a;
+  color: #ccc;
+  border-color: #555;
+}
+
+.download-template-btn {
+  display: inline-block;
+  padding: 0.75rem 1.5rem;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  text-decoration: none;
+  border-radius: 25px;
+  font-weight: 600;
+  transition: all 0.3s ease;
+  margin-top: 1rem;
+}
+
+.download-template-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
 }
 
 /* Responsive Design */
