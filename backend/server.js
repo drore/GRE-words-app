@@ -29,6 +29,7 @@ app.use('/api/', apiLimiter);
 // MySQL Connection Pool — connects to the target database once it exists
 const pool = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'gre_words',
@@ -79,6 +80,7 @@ async function initializeDatabase() {
   // Use a temporary single connection (no database selected) to create the DB.
   const tempConnection = await mysql.createConnection({
     host: process.env.DB_HOST || 'localhost',
+    port: Number(process.env.DB_PORT || 3306),
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
   });
@@ -402,6 +404,41 @@ app.delete('/api/words/:id', async (req, res) => {
   } catch (error) {
     console.error('Error deleting word:', error);
     res.status(500).json({ error: 'Failed to delete word' });
+  }
+});
+
+// Chat with AI — proxies messages to OpenAI, keeping the API key server-side
+app.post('/api/chat', async (req, res) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: 'OpenAI API key not configured on server.' });
+  }
+
+  const { messages } = req.body;
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return res.status(400).json({ error: 'messages array is required.' });
+  }
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({ model: 'gpt-3.5-turbo', messages, max_tokens: 512, temperature: 0.7 })
+    });
+
+    if (!response.ok) {
+      const err = await response.text();
+      return res.status(response.status).json({ error: 'OpenAI error: ' + err });
+    }
+
+    const data = await response.json();
+    res.json({ reply: data.choices?.[0]?.message?.content || 'No response.' });
+  } catch (error) {
+    console.error('Error calling OpenAI:', error);
+    res.status(500).json({ error: 'Failed to get AI response.' });
   }
 });
 

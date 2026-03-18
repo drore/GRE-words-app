@@ -1,13 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import './ChatWithAI.css';
 
-const OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
 /**
- * Chat interface that sends user messages to the OpenAI API and displays
- * the assistant's replies inline.
- *
- * Requires the `REACT_APP_OPENAI_API_KEY` environment variable to be set.
+ * Chat interface that sends user messages to the backend /api/chat proxy,
+ * which forwards them to OpenAI. The API key never leaves the server.
  *
  * @param {{ darkMode?: boolean }} props
  */
@@ -32,38 +30,26 @@ export default function ChatWithAI({ darkMode = true }) {
     e.preventDefault();
     if (!input.trim()) return;
 
-    const apiKey = process.env.REACT_APP_OPENAI_API_KEY;
-    if (!apiKey) {
-      setError('OpenAI API key is not set. Add REACT_APP_OPENAI_API_KEY to your .env file.');
-      return;
-    }
-
     setError(null);
     setLoading(true);
     const newMessages = [...messages, { role: 'user', content: input }];
     setMessages(newMessages);
     setInput('');
-    
+
     try {
-      const response = await fetch(OPENAI_API_URL, {
+      const response = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: 'gpt-3.5-turbo',
-          messages: newMessages,
-          max_tokens: 512,
-          temperature: 0.7
-        })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: newMessages })
       });
-      
-      if (!response.ok) throw new Error('Failed to fetch AI response');
-      
+
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || 'Failed to fetch AI response');
+      }
+
       const data = await response.json();
-      const aiMessage = data.choices?.[0]?.message?.content || 'No response.';
-      setMessages([...newMessages, { role: 'assistant', content: aiMessage }]);
+      setMessages([...newMessages, { role: 'assistant', content: data.reply }]);
     } catch (err) {
       setError('Error: ' + err.message);
     } finally {
@@ -115,8 +101,7 @@ export default function ChatWithAI({ darkMode = true }) {
       </form>
       
       <div className={`chat-note ${darkMode ? 'dark' : ''}`}>
-        <b>Note:</b> Set <code>REACT_APP_OPENAI_API_KEY</code> in your <code>.env</code> file.
-        Your key is sent only to OpenAI.
+        <b>Note:</b> Set <code>OPENAI_API_KEY</code> in the backend <code>config.env</code> to enable AI chat.
       </div>
     </div>
   );
