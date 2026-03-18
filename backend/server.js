@@ -87,6 +87,21 @@ async function initializeDatabase() {
 
   try {
     await tempConnection.execute(`CREATE DATABASE IF NOT EXISTS \`${dbName}\``);
+  } catch (error) {
+    // Managed MySQL providers often deny CREATE DATABASE for app users.
+    // If the DB already exists, we can safely continue.
+    const accessDeniedCodes = new Set([
+      'ER_DBACCESS_DENIED_ERROR',
+      'ER_ACCESS_DENIED_ERROR',
+      'ER_SPECIFIC_ACCESS_DENIED_ERROR',
+    ]);
+    if (accessDeniedCodes.has(error.code)) {
+      console.warn(
+        `Skipping database creation due to limited DB permissions (${error.code}). Assuming database "${dbName}" already exists.`
+      );
+    } else {
+      throw error;
+    }
   } finally {
     await tempConnection.end();
   }
