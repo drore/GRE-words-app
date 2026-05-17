@@ -275,7 +275,7 @@ const CSV_IMPORT_BATCH_SIZE = 500;
  * @returns {Promise<{inserted: number, skipped: number}>} Import statistics
  */
 async function importWordsFromCSV(csvPath) {
-  const csvContent = fs.readFileSync(csvPath, 'utf-8');
+  const csvContent = await fs.promises.readFile(csvPath, 'utf-8');
   const { words, duplicateCount: inFileDuplicates } = parseCSV(csvContent);
 
   if (words.length === 0) {
@@ -565,17 +565,13 @@ app.post('/api/chat', async (req, res) => {
 
 // Manual CSV import endpoint
 app.post('/api/import-csv', handleCsvUpload, async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: 'No CSV file uploaded' });
+  }
+
   try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No CSV file uploaded' });
-    }
-
     const result = await importWordsFromCSV(req.file.path);
-
-    // Clean up uploaded file
-    fs.unlinkSync(req.file.path);
-
-    res.json({ 
+    res.json({
       message: `CSV imported successfully! ${result.inserted} words added, ${result.skipped} duplicates skipped.`,
       inserted: result.inserted,
       skipped: result.skipped
@@ -583,6 +579,11 @@ app.post('/api/import-csv', handleCsvUpload, async (req, res) => {
   } catch (error) {
     console.error('Error importing CSV:', error);
     res.status(500).json({ error: 'Failed to import CSV: ' + error.message });
+  } finally {
+    // Clean up the uploaded file on both success and failure so a failed
+    // import doesn't leak the upload to backend/uploads/. The .catch
+    // guards the race where another caller already removed it.
+    await fs.promises.unlink(req.file.path).catch(() => {});
   }
 });
 
