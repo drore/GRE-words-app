@@ -84,5 +84,5 @@ The frontend container serves the built React app via nginx on port 8080 (host) 
 - **No TypeScript, no linter beyond CRA defaults**, no Prettier config. Match the existing style (2-space indent, single quotes in JS, double quotes in JSX attributes).
 - **No state management library.** Don't introduce Redux/Zustand/etc. for incremental changes — extend the `useState` hooks in `App.js` or lift state into a new component.
 - **API base URL is read once at module load** (`const API_BASE_URL = process.env.REACT_APP_API_URL || ...`). Changing `REACT_APP_API_URL` requires restarting `npm start`.
-- **Treat `imporvements.md` as a wishlist**, not a spec — it's an unsorted feature backlog, not a roadmap, and contains misspellings in the filename and contents.
-- **`public/101_words_GRE.csv` is the seed data.** It's identical to `public/gre_words.csv` in the current tree; the backend only watches the `101_words_GRE.csv` filename.
+- **Treat `ROADMAP.md` as a wishlist**, not a spec — it's an unsorted feature backlog.
+- **`public/101_words_GRE.csv` is the seed data** the backend watches.
