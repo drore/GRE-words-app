@@ -445,6 +445,11 @@ app.delete('/api/words/:id', async (req, res) => {
 });
 
 // Chat with AI — proxies messages to OpenAI, keeping the API key server-side
+const CHAT_SYSTEM_PROMPT = 'You are a helpful assistant for GRE vocabulary learners.';
+// Cap the conversation context sent upstream so token cost stays bounded per
+// turn and long sessions don't eventually overflow the model's context window.
+const CHAT_MAX_HISTORY_MESSAGES = 20;
+
 app.post('/api/chat', async (req, res) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -456,6 +461,14 @@ app.post('/api/chat', async (req, res) => {
     return res.status(400).json({ error: 'messages array is required.' });
   }
 
+  // Strip any client-supplied system messages so a tampered client can't
+  // replace our guardrail prompt. Keep only the most recent N user/assistant
+  // turns and prepend our canonical system prompt server-side.
+  const history = messages
+    .filter(m => m && m.role !== 'system')
+    .slice(-CHAT_MAX_HISTORY_MESSAGES);
+  const outbound = [{ role: 'system', content: CHAT_SYSTEM_PROMPT }, ...history];
+
   try {
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -463,7 +476,7 @@ app.post('/api/chat', async (req, res) => {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`
       },
-      body: JSON.stringify({ model: 'gpt-3.5-turbo', messages, max_tokens: 512, temperature: 0.7 })
+      body: JSON.stringify({ model: 'gpt-3.5-turbo', messages: outbound, max_tokens: 512, temperature: 0.7 })
     });
 
     if (!response.ok) {
