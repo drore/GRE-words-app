@@ -270,16 +270,28 @@ async function importWordsFromCSV(csvPath) {
   const values = words.map(w => [w.word, w.meaning, w.sentence, w.category, w.difficulty]);
 
   return withConnection(async (connection) => {
-    // `query` (not `execute`) is required for the variadic VALUES ? form —
-    // the prepared-statement path doesn't expand the array placeholder.
-    const [result] = await connection.query(
-      'INSERT IGNORE INTO words (word, meaning, sentence, category, difficulty) VALUES ?',
-      [values]
-    );
-    const inserted = result.affectedRows;
-    const skipped = words.length - inserted;
-    console.log(`Import complete: ${inserted} inserted, ${skipped} skipped (duplicates).`);
-    return { inserted, skipped };
+    // Wrap the insert in a transaction so a failure mid-statement (e.g.
+    // a constraint violation MySQL doesn't ignore, or the connection dropping)
+    // leaves the database in its pre-import state rather than partially
+    // populated. INSERT IGNORE is already statement-atomic, but the explicit
+    // transaction also guards any future pre-flight queries we might add.
+    await connection.beginTransaction();
+    try {
+      // `query` (not `execute`) is required for the variadic VALUES ? form —
+      // the prepared-statement path doesn't expand the array placeholder.
+      const [result] = await connection.query(
+        'INSERT IGNORE INTO words (word, meaning, sentence, category, difficulty) VALUES ?',
+        [values]
+      );
+      await connection.commit();
+      const inserted = result.affectedRows;
+      const skipped = words.length - inserted;
+      console.log(`Import complete: ${inserted} inserted, ${skipped} skipped (duplicates).`);
+      return { inserted, skipped };
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    }
   });
 }
 
