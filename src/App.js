@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import './App.css';
 import ChatWithAI from './components/ChatWithAI';
 
@@ -30,6 +30,10 @@ function App() {
   const [importing, setImporting] = useState(false);
   const [showImportHelp, setShowImportHelp] = useState(false);
   const [currentView, setCurrentView] = useState('words'); // 'words' or 'chat'
+
+  // Tracks the in-flight search request so a fast typist's earlier (slower)
+  // response can't overwrite results for the current query.
+  const searchAbortRef = useRef(null);
 
   // Fetch words from API
   const fetchWords = useCallback(async () => {
@@ -86,6 +90,9 @@ function App() {
         category: 'General',
         difficulty: 'Medium'
       });
+      // Refresh categories: a new word may introduce a brand-new category that
+      // should appear in the dropdown immediately.
+      fetchCategories();
     } catch (err) {
       alert(err.message);
     }
@@ -104,6 +111,9 @@ function App() {
 
       setWords(prev => prev.filter(word => word.id !== id));
       setFilteredWords(prev => prev.filter(word => word.id !== id));
+      // Refresh categories: if we just removed the last word in its category,
+      // the dropdown should drop that option without a page reload.
+      fetchCategories();
     } catch (err) {
       alert(err.message);
     }
@@ -116,13 +126,24 @@ function App() {
       return;
     }
 
+    // Abort any in-flight search so its (potentially late) response can't
+    // overwrite results for the current query.
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     try {
-      const response = await fetch(`${API_BASE_URL}/words/search?q=${encodeURIComponent(query)}`);
+      const response = await fetch(
+        `${API_BASE_URL}/words/search?q=${encodeURIComponent(query)}`,
+        { signal: controller.signal }
+      );
       if (!response.ok) throw new Error('Failed to search words');
       const data = await response.json();
       setFilteredWords(data);
     } catch (err) {
-      console.error('Error searching words:', err);
+      if (err.name !== 'AbortError') {
+        console.error('Error searching words:', err);
+      }
     }
   }, [fetchWords]);
 
@@ -209,13 +230,18 @@ function App() {
   };
 
   const exportWords = () => {
+    // RFC 4180: wrap each field in double quotes and escape embedded quotes as "".
+    // Without this, a meaning like `called "the silent killer"` produces malformed
+    // CSV that fails to round-trip through the import endpoint.
+    const csvField = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csvContent = [
       'Word,Meaning,Sentence,Category,Difficulty',
-      ...filteredWords.map(word => 
-        `"${word.word}","${word.meaning}","${word.sentence || ''}","${word.category}","${word.difficulty}"`
+      ...filteredWords.map(word =>
+        [word.word, word.meaning, word.sentence, word.category, word.difficulty]
+          .map(csvField).join(',')
       )
     ].join('\n');
-    
+
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
