@@ -7,7 +7,10 @@ const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const { parse: parseCsvSync } = require('csv-parse/sync');
-require('dotenv').config({ path: './config.env' });
+// Resolve config.env from this file's directory rather than the current
+// working directory, so `node backend/server.js` from the repo root still
+// finds the env file (previously it silently loaded nothing in that case).
+require('dotenv').config({ path: path.join(__dirname, 'config.env') });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -31,7 +34,6 @@ app.use(cors({
   origin: process.env.NODE_ENV === 'production' ? allowedOrigins : true,
 }));
 app.use(express.json());
-app.use(express.static('public'));
 
 // Apply rate limiting to all API routes (100 requests per 15 minutes per IP)
 const apiLimiter = rateLimit({

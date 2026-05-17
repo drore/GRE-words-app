@@ -17,7 +17,7 @@ Two independent Node projects living in one repo, plus a CSV-as-source-of-truth:
 
 ### Backend gotchas baked into `server.js`
 
-- **`config.env`, not `.env`.** `dotenv` is loaded with `path: './config.env'` and only when the process is started from the `backend/` directory. Running `node backend/server.js` from the repo root will silently miss the env file.
+- **`config.env`, not `.env`.** `dotenv` is loaded from `path.join(__dirname, 'config.env')` — the file must live at `backend/config.env` (not at the repo root, not a plain `.env`).
 - **Two-stage DB connection.** `initializeDatabase()` opens a temporary connection with no database selected to run `CREATE DATABASE IF NOT EXISTS`, then uses the pool (which targets the named DB). Managed MySQL providers that deny `CREATE DATABASE` are handled by swallowing `ER_DBACCESS_DENIED_ERROR` / `ER_ACCESS_DENIED_ERROR` / `ER_SPECIFIC_ACCESS_DENIED_ERROR`. Don't "simplify" this into a single pooled connection — it will fail on first run when the DB doesn't exist.
 - **Route order matters.** `/api/words/search` is defined before `/api/words/category/:category`. Reversing them makes `search` get caught by the `:category` parameter.
 - **CSV file watcher.** `chokidar` watches `public/101_words_GRE.csv` (resolved relative to `backend/`, so `../public/...`). On both `add` (initial load) and `change`, `importWordsFromCSV` runs and inserts new rows, skipping case-insensitive duplicates already in the DB. Editing that CSV while the backend is running will re-import it.
