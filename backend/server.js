@@ -319,15 +319,16 @@ async function importWordsFromCSV(csvPath) {
 
 /**
  * Watches the public CSV file for changes and automatically re-imports words.
+ * Returns the chokidar instance so the shutdown handler can close it.
  */
 function setupFileWatcher() {
   const csvPath = path.join(__dirname, '../public/101_words_GRE.csv');
-  
+
   const watcher = chokidar.watch(csvPath, {
     persistent: true,
     ignoreInitial: false
   });
-  
+
   // Handle both initial load and changes
   const handleFileEvent = async (filePath) => {
     console.log(`CSV file detected: ${filePath}`);
@@ -338,13 +339,15 @@ function setupFileWatcher() {
       console.error('Error handling file event:', error);
     }
   };
-  
+
   watcher.on('add', handleFileEvent);
   watcher.on('change', handleFileEvent);
-  
+
   watcher.on('error', error => {
     console.error('File watcher error:', error);
   });
+
+  return watcher;
 }
 
 // API Routes
@@ -592,12 +595,44 @@ app.post('/api/import-csv', handleCsvUpload, async (req, res) => {
 // Initialize and start server
 async function startServer() {
   await initializeDatabase();
-  setupFileWatcher();
-  
-  app.listen(PORT, () => {
+  const watcher = setupFileWatcher();
+
+  const server = app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
     console.log(`API available at http://localhost:${PORT}/api`);
   });
+
+  // Graceful shutdown: stop accepting new connections, drain in-flight
+  // requests, then close the watcher and DB pool. Without this, container
+  // restarts SIGKILL the process after the orchestrator's grace period,
+  // leaving the pool half-open and queries cut off mid-execution.
+  let shuttingDown = false;
+  async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down...`);
+
+    // Stop accepting new HTTP connections; existing ones get to finish.
+    server.close((err) => {
+      if (err) console.error('Error closing HTTP server:', err);
+      else console.log('HTTP server closed');
+    });
+
+    try {
+      await Promise.all([
+        watcher.close(),
+        pool.end(),
+      ]);
+      console.log('Watcher and DB pool closed cleanly');
+      process.exit(0);
+    } catch (err) {
+      console.error('Error during shutdown:', err);
+      process.exit(1);
+    }
+  }
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-startServer().catch(console.error); 
+startServer().catch(console.error);
