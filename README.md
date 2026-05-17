@@ -13,7 +13,6 @@ A comprehensive GRE vocabulary learning application with a MySQL backend, AI-pow
 - **Quiz Mode** – Interactive quiz with up to 10 randomly selected words
 - **Export Functionality** – Export the current filtered word list to CSV
 - **AI Chat** – Ask vocabulary questions via the built-in OpenAI chat panel
-- **File Change Detection** – Notifications when the source CSV is updated
 - **Import Help** – Built-in documentation for CSV format requirements
 - **Responsive Design** – Works on desktop and mobile devices
 
@@ -156,21 +155,20 @@ There are three ways to import words:
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/categories` | Return all distinct categories |
-| `GET` | `/api/file-changes` | Return the 10 most recent CSV change records |
 | `POST` | `/api/import-csv` | Upload and import a CSV file (multipart `csv` field) |
 
 ## AI Chat
 
-The built-in chat panel uses the OpenAI Chat Completions API (model `gpt-3.5-turbo`). To enable it:
+The built-in chat panel posts messages to the backend at `POST /api/chat`, which proxies them to the OpenAI Chat Completions API (model `gpt-3.5-turbo`). The API key is held server-side and never reaches the browser. To enable it:
 
 1. Obtain an API key from [platform.openai.com](https://platform.openai.com/api-keys).
-2. Create a `.env` file in the project root:
+2. Add it to `backend/config.env`:
    ```
-   REACT_APP_OPENAI_API_KEY=sk-...
+   OPENAI_API_KEY=sk-...
    ```
-3. Restart the frontend (`npm start`).
+3. Restart the backend (`cd backend && npm run dev`).
 
-> **Note:** The API key is included in the browser bundle. Do **not** commit your `.env` file or share the key publicly. Keep usage within OpenAI's terms of service.
+> **Note:** `backend/config.env` is gitignored — keep it private. The frontend never sees the key, so there's no need to set anything in the frontend `.env` for the chat to work.
 
 ## Python Utility
 
@@ -195,14 +193,6 @@ CREATE TABLE words (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
-
-CREATE TABLE file_changes (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  filename VARCHAR(255) NOT NULL,
-  last_modified TIMESTAMP,
-  file_size BIGINT,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
 ```
 
 ## Troubleshooting
@@ -214,7 +204,7 @@ CREATE TABLE file_changes (
 | CSV import fails | Wrong format or encoding | Confirm UTF-8 encoding and required columns (word, meaning) |
 | No initial words loaded | Wrong CSV filename or path | Verify `public/101_words_GRE.csv` exists |
 | File change detection silent | Wrong file path or permissions | Verify `public/101_words_GRE.csv` exists and is readable |
-| AI chat shows key error | Missing `.env` key | Add `REACT_APP_OPENAI_API_KEY` to `.env` and restart the dev server |
+| AI chat returns 503 | Missing key on backend | Add `OPENAI_API_KEY` to `backend/config.env` and restart the backend |
 | Import skips rows | Missing word or meaning | Check that each row has both word and meaning fields populated |
 
 ## Contributing
