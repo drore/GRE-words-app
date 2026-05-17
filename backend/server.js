@@ -275,7 +275,7 @@ const CSV_IMPORT_BATCH_SIZE = 500;
  * @returns {Promise<{inserted: number, skipped: number}>} Import statistics
  */
 async function importWordsFromCSV(csvPath) {
-  const csvContent = fs.readFileSync(csvPath, 'utf-8');
+  const csvContent = await fs.promises.readFile(csvPath, 'utf-8');
   const { words, duplicateCount: inFileDuplicates } = parseCSV(csvContent);
 
   if (words.length === 0) {
@@ -573,7 +573,7 @@ app.post('/api/import-csv', handleCsvUpload, async (req, res) => {
     const result = await importWordsFromCSV(req.file.path);
 
     // Clean up uploaded file
-    fs.unlinkSync(req.file.path);
+    await fs.promises.unlink(req.file.path);
 
     res.json({ 
       message: `CSV imported successfully! ${result.inserted} words added, ${result.skipped} duplicates skipped.`,
