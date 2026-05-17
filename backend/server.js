@@ -6,6 +6,7 @@ const chokidar = require('chokidar');
 const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
+const { parse: parseCsvSync } = require('csv-parse/sync');
 require('dotenv').config({ path: './config.env' });
 
 const app = express();
@@ -189,120 +190,129 @@ async function initializeDatabase() {
 
 /**
  * Parses CSV text into an array of word objects.
- * Handles quoted fields that may contain commas.
- * Removes duplicate words (case-insensitive).
+ * Handles RFC 4180 cases including embedded commas, escaped quotes (""),
+ * and quoted fields containing newlines. Header row is required and is
+ * matched case-insensitively (so `Word,Meaning,...` and `word,meaning,...`
+ * both work — important for round-tripping the frontend's export).
+ * Removes duplicate words within the same file (case-insensitive); the
+ * count of in-file duplicates is returned alongside the parsed words so
+ * the caller can include them in user-facing skip totals.
+ *
  * @param {string} csvContent - Raw CSV text.
- * @returns {{ word: string, meaning: string, sentence: string, category: string, difficulty: string }[]}
+ * @returns {{ words: Array, duplicateCount: number }}
  */
 function parseCSV(csvContent) {
-  const lines = csvContent.split('\n');
-  const headers = lines[0].split(',').map(h => h.trim());
+  let records;
+  try {
+    records = parseCsvSync(csvContent, {
+      columns: (header) => {
+        const normalized = header.map(h => h.trim().toLowerCase());
+        const missing = ['word', 'meaning'].filter(req => !normalized.includes(req));
+        if (missing.length > 0) {
+          throw new Error(
+            `CSV header must include "word" and "meaning" columns (missing: ${missing.join(', ')})`
+          );
+        }
+        return normalized;
+      },
+      skip_empty_lines: true,
+      trim: true,
+      relax_quotes: true,
+    });
+  } catch (error) {
+    console.error('CSV parse error:', error.message);
+    throw new Error('Invalid CSV format: ' + error.message);
+  }
+
   const words = [];
   const seenWords = new Set();
   let duplicateCount = 0;
-  
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === '') continue;
-    
-    const values = [];
-    let current = '';
-    let inQuotes = false;
-    
-    for (let j = 0; j < lines[i].length; j++) {
-      const char = lines[i][j];
-      
-      if (char === '"') {
-        inQuotes = !inQuotes;
-      } else if (char === ',' && !inQuotes) {
-        values.push(current.trim());
-        current = '';
-      } else {
-        current += char;
-      }
+
+  records.forEach((row, i) => {
+    // Row 1 in the file is the header; data rows start at index 0 here, so
+    // user-visible row numbers are i + 2.
+    const fileRow = i + 2;
+    const word = (row.word || '').trim();
+    const meaning = (row.meaning || '').trim();
+
+    if (!word || !meaning) {
+      console.log(`Skipping row ${fileRow}: Missing word or meaning`);
+      return;
     }
-    values.push(current.trim());
-    
-    // Only include words that have both word and meaning
-    const word = values[0] ? values[0].replace(/"/g, '').trim() : '';
-    const meaning = values[1] ? values[1].replace(/"/g, '').trim() : '';
-    
-    if (word && meaning) {
-      // Check for duplicates (case-insensitive)
-      const wordLower = word.toLowerCase();
-      if (seenWords.has(wordLower)) {
-        console.log(`Skipping row ${i + 1}: Duplicate word "${word}"`);
-        duplicateCount++;
-        continue;
-      }
-      
-      seenWords.add(wordLower);
-      words.push({
-        word: word,
-        meaning: meaning,
-        sentence: values[2] ? values[2].replace(/"/g, '').trim() : '',
-        category: values[3] ? values[3].replace(/"/g, '').trim() : 'General',
-        difficulty: values[4] ? values[4].replace(/"/g, '').trim() : 'Medium'
-      });
-    } else {
-      console.log(`Skipping row ${i + 1}: Missing word or meaning`);
+
+    const wordLower = word.toLowerCase();
+    if (seenWords.has(wordLower)) {
+      console.log(`Skipping row ${fileRow}: Duplicate word "${word}"`);
+      duplicateCount++;
+      return;
     }
-  }
-  
+
+    seenWords.add(wordLower);
+    words.push({
+      word,
+      meaning,
+      sentence: (row.sentence || '').trim(),
+      category: (row.category || 'General').trim() || 'General',
+      difficulty: (row.difficulty || 'Medium').trim() || 'Medium',
+    });
+  });
+
   console.log(`Parsed ${words.length} words from CSV (${duplicateCount} duplicates skipped)`);
-  return words;
+  return { words, duplicateCount };
 }
 
+// Stays well under MySQL's default max_allowed_packet (16 MB on older
+// servers, 64 MB on 8.0). At ~250 bytes per row a 500-row chunk is ~125 KB
+// of SQL — safe everywhere and still close to single-statement throughput.
+const CSV_IMPORT_BATCH_SIZE = 500;
+
 /**
- * Reads a CSV file from disk and inserts new words into the database.
- * Skips words that already exist in the database.
+ * Reads a CSV file from disk and inserts new words into the database in
+ * chunked multi-row INSERT IGNORE statements — duplicates against the
+ * `word` UNIQUE index are silently skipped, and the affectedRows count
+ * tells us how many actually landed.
  * @param {string} csvPath - Absolute path to the CSV file.
  * @returns {Promise<{inserted: number, skipped: number}>} Import statistics
  */
 async function importWordsFromCSV(csvPath) {
-  try {
-    const csvContent = fs.readFileSync(csvPath, 'utf-8');
-    const words = parseCSV(csvContent);
-    const connection = await pool.getConnection();
-    
-    let insertedCount = 0;
-    let skippedCount = 0;
+  const csvContent = fs.readFileSync(csvPath, 'utf-8');
+  const { words, duplicateCount: inFileDuplicates } = parseCSV(csvContent);
 
-    try {
-      for (const word of words) {
-        try {
-          // Check if word already exists
-          const [existing] = await connection.execute(
-            'SELECT id FROM words WHERE LOWER(word) = LOWER(?)',
-            [word.word]
-          );
-          
-          if (existing.length > 0) {
-            console.log(`Skipping duplicate word: ${word.word}`);
-            skippedCount++;
-            continue;
-          }
-          
-          // Insert new word
-          await connection.execute(
-            'INSERT INTO words (word, meaning, sentence, category, difficulty) VALUES (?, ?, ?, ?, ?)',
-            [word.word, word.meaning, word.sentence, word.category, word.difficulty]
-          );
-          insertedCount++;
-        } catch (error) {
-          console.error(`Error inserting word ${word.word}:`, error);
-          skippedCount++;
-        }
-      }
-    } finally {
-      connection.release();
-    }
-
-    console.log(`Import complete: ${insertedCount} words inserted, ${skippedCount} skipped (duplicates or errors)`);
-    return { inserted: insertedCount, skipped: skippedCount };
-  } catch (error) {
-    console.error('Error importing CSV:', error);
-    throw error;
+  if (words.length === 0) {
+    console.log(`Import complete: 0 inserted, ${inFileDuplicates} skipped (in-file duplicates).`);
+    return { inserted: 0, skipped: inFileDuplicates };
   }
+
+  return withConnection(async (connection) => {
+    // Wrap the chunked inserts in a transaction so a failure partway through
+    // a multi-batch upload leaves the database in its pre-import state.
+    await connection.beginTransaction();
+    try {
+      let inserted = 0;
+      for (let i = 0; i < words.length; i += CSV_IMPORT_BATCH_SIZE) {
+        const chunk = words.slice(i, i + CSV_IMPORT_BATCH_SIZE);
+        const values = chunk.map(w => [w.word, w.meaning, w.sentence, w.category, w.difficulty]);
+        // `query` (not `execute`) is required for the variadic VALUES ? form —
+        // the prepared-statement path doesn't expand the array placeholder.
+        const [result] = await connection.query(
+          'INSERT IGNORE INTO words (word, meaning, sentence, category, difficulty) VALUES ?',
+          [values]
+        );
+        inserted += result.affectedRows;
+      }
+      await connection.commit();
+      const dbDuplicates = words.length - inserted;
+      const skipped = inFileDuplicates + dbDuplicates;
+      console.log(
+        `Import complete: ${inserted} inserted, ${skipped} skipped ` +
+        `(${inFileDuplicates} in-file dups + ${dbDuplicates} DB dups).`
+      );
+      return { inserted, skipped };
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    }
+  });
 }
 
 /**
