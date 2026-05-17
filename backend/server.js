@@ -480,8 +480,23 @@ app.post('/api/chat', async (req, res) => {
     });
 
     if (!response.ok) {
-      const err = await response.text();
-      return res.status(response.status).json({ error: 'OpenAI error: ' + err });
+      // OpenAI error bodies can include account/quota/internal details that
+      // shouldn't leak to clients. Log them server-side (with the upstream
+      // request id for support debugging) and return a generic message keyed
+      // off the status code.
+      const requestId = response.headers.get('x-request-id') || 'unknown';
+      const body = await response.text();
+      console.error(`OpenAI error ${response.status} (request_id=${requestId}):`, body);
+
+      let userMessage;
+      if (response.status === 429) {
+        userMessage = 'AI service is rate-limited, please try again shortly.';
+      } else if (response.status >= 500) {
+        userMessage = 'AI service is temporarily unavailable.';
+      } else {
+        userMessage = 'AI request failed.';
+      }
+      return res.status(response.status).json({ error: userMessage });
     }
 
     const data = await response.json();
