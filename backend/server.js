@@ -38,6 +38,18 @@ const pool = mysql.createPool({
   queueLimit: 0
 });
 
+// Acquires a pooled connection, passes it to `fn`, and guarantees release
+// (including on thrown errors). Use this in every route that touches the DB —
+// releasing only on the success path leaks connections until the pool is empty.
+async function withConnection(fn) {
+  const connection = await pool.getConnection();
+  try {
+    return await fn(connection);
+  } finally {
+    connection.release();
+  }
+}
+
 // Ensure the uploads directory exists for CSV file uploads
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -282,9 +294,10 @@ function setupFileWatcher() {
 // Get all words
 app.get('/api/words', async (req, res) => {
   try {
-    const connection = await pool.getConnection();
-    const [rows] = await connection.execute('SELECT * FROM words ORDER BY word');
-    connection.release();
+    const rows = await withConnection(async (connection) => {
+      const [r] = await connection.execute('SELECT * FROM words ORDER BY word');
+      return r;
+    });
     res.json(rows);
   } catch (error) {
     console.error('Error fetching words:', error);
@@ -301,12 +314,13 @@ app.get('/api/words/search', async (req, res) => {
       return res.status(400).json({ error: 'Search query is required' });
     }
 
-    const connection = await pool.getConnection();
-    const [rows] = await connection.execute(
-      'SELECT * FROM words WHERE word LIKE ? OR meaning LIKE ? ORDER BY word',
-      [`%${q}%`, `%${q}%`]
-    );
-    connection.release();
+    const rows = await withConnection(async (connection) => {
+      const [r] = await connection.execute(
+        'SELECT * FROM words WHERE word LIKE ? OR meaning LIKE ? ORDER BY word',
+        [`%${q}%`, `%${q}%`]
+      );
+      return r;
+    });
     res.json(rows);
   } catch (error) {
     console.error('Error searching words:', error);
@@ -317,12 +331,13 @@ app.get('/api/words/search', async (req, res) => {
 // Get words by category
 app.get('/api/words/category/:category', async (req, res) => {
   try {
-    const connection = await pool.getConnection();
-    const [rows] = await connection.execute(
-      'SELECT * FROM words WHERE category = ? ORDER BY word',
-      [req.params.category]
-    );
-    connection.release();
+    const rows = await withConnection(async (connection) => {
+      const [r] = await connection.execute(
+        'SELECT * FROM words WHERE category = ? ORDER BY word',
+        [req.params.category]
+      );
+      return r;
+    });
     res.json(rows);
   } catch (error) {
     console.error('Error fetching words by category:', error);
@@ -333,9 +348,10 @@ app.get('/api/words/category/:category', async (req, res) => {
 // Get categories
 app.get('/api/categories', async (req, res) => {
   try {
-    const connection = await pool.getConnection();
-    const [rows] = await connection.execute('SELECT DISTINCT category FROM words ORDER BY category');
-    connection.release();
+    const rows = await withConnection(async (connection) => {
+      const [r] = await connection.execute('SELECT DISTINCT category FROM words ORDER BY category');
+      return r;
+    });
     res.json(rows.map(row => row.category));
   } catch (error) {
     console.error('Error fetching categories:', error);
@@ -352,12 +368,13 @@ app.post('/api/words', async (req, res) => {
       return res.status(400).json({ error: 'Word and meaning are required' });
     }
 
-    const connection = await pool.getConnection();
-    const [result] = await connection.execute(
-      'INSERT INTO words (word, meaning, sentence, category, difficulty) VALUES (?, ?, ?, ?, ?)',
-      [word, meaning, sentence || '', category || 'General', difficulty || 'Medium']
-    );
-    connection.release();
+    const result = await withConnection(async (connection) => {
+      const [r] = await connection.execute(
+        'INSERT INTO words (word, meaning, sentence, category, difficulty) VALUES (?, ?, ?, ?, ?)',
+        [word, meaning, sentence || '', category || 'General', difficulty || 'Medium']
+      );
+      return r;
+    });
 
     res.status(201).json({
       id: result.insertId,
@@ -381,14 +398,18 @@ app.post('/api/words', async (req, res) => {
 app.put('/api/words/:id', async (req, res) => {
   try {
     const { word, meaning, sentence, category, difficulty } = req.body;
-    const connection = await pool.getConnection();
 
-    const [result] = await connection.execute(
-      'UPDATE words SET word = ?, meaning = ?, sentence = ?, category = ?, difficulty = ? WHERE id = ?',
-      [word, meaning, sentence || '', category || 'General', difficulty || 'Medium', req.params.id]
-    );
+    if (!word || !meaning) {
+      return res.status(400).json({ error: 'Word and meaning are required' });
+    }
 
-    connection.release();
+    const result = await withConnection(async (connection) => {
+      const [r] = await connection.execute(
+        'UPDATE words SET word = ?, meaning = ?, sentence = ?, category = ?, difficulty = ? WHERE id = ?',
+        [word, meaning, sentence || '', category || 'General', difficulty || 'Medium', req.params.id]
+      );
+      return r;
+    });
 
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: 'Word not found' });
@@ -404,12 +425,13 @@ app.put('/api/words/:id', async (req, res) => {
 // Delete word
 app.delete('/api/words/:id', async (req, res) => {
   try {
-    const connection = await pool.getConnection();
-    const [result] = await connection.execute(
-      'DELETE FROM words WHERE id = ?',
-      [req.params.id]
-    );
-    connection.release();
+    const result = await withConnection(async (connection) => {
+      const [r] = await connection.execute(
+        'DELETE FROM words WHERE id = ?',
+        [req.params.id]
+      );
+      return r;
+    });
 
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: 'Word not found' });
