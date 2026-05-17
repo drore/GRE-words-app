@@ -13,7 +13,6 @@ A comprehensive GRE vocabulary learning application with a MySQL backend, AI-pow
 - **Quiz Mode** – Interactive quiz with up to 10 randomly selected words
 - **Export Functionality** – Export the current filtered word list to CSV
 - **AI Chat** – Ask vocabulary questions via the built-in OpenAI chat panel
-- **File Change Detection** – Notifications when the source CSV is updated
 - **Import Help** – Built-in documentation for CSV format requirements
 - **Responsive Design** – Works on desktop and mobile devices
 
@@ -156,7 +155,6 @@ There are three ways to import words:
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/categories` | Return all distinct categories |
-| `GET` | `/api/file-changes` | Return the 10 most recent CSV change records |
 | `POST` | `/api/import-csv` | Upload and import a CSV file (multipart `csv` field) |
 
 ## AI Chat
@@ -194,14 +192,6 @@ CREATE TABLE words (
   difficulty ENUM('Easy', 'Medium', 'Hard') DEFAULT 'Medium',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
-
-CREATE TABLE file_changes (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  filename VARCHAR(255) NOT NULL,
-  last_modified TIMESTAMP,
-  file_size BIGINT,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
