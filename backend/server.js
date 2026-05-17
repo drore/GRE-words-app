@@ -398,6 +398,11 @@ app.post('/api/words', async (req, res) => {
 app.put('/api/words/:id', async (req, res) => {
   try {
     const { word, meaning, sentence, category, difficulty } = req.body;
+
+    if (!word || !meaning) {
+      return res.status(400).json({ error: 'Word and meaning are required' });
+    }
+
     const result = await withConnection(async (connection) => {
       const [r] = await connection.execute(
         'UPDATE words SET word = ?, meaning = ?, sentence = ?, category = ?, difficulty = ? WHERE id = ?',
