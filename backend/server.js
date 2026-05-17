@@ -251,56 +251,36 @@ function parseCSV(csvContent) {
 }
 
 /**
- * Reads a CSV file from disk and inserts new words into the database.
- * Skips words that already exist in the database.
+ * Reads a CSV file from disk and inserts new words into the database in a
+ * single multi-row INSERT IGNORE — duplicates against the `word` UNIQUE
+ * index are silently skipped, and the affectedRows count tells us how many
+ * actually landed.
  * @param {string} csvPath - Absolute path to the CSV file.
  * @returns {Promise<{inserted: number, skipped: number}>} Import statistics
  */
 async function importWordsFromCSV(csvPath) {
-  try {
-    const csvContent = fs.readFileSync(csvPath, 'utf-8');
-    const words = parseCSV(csvContent);
-    const connection = await pool.getConnection();
-    
-    let insertedCount = 0;
-    let skippedCount = 0;
+  const csvContent = fs.readFileSync(csvPath, 'utf-8');
+  const words = parseCSV(csvContent);
 
-    try {
-      for (const word of words) {
-        try {
-          // Check if word already exists
-          const [existing] = await connection.execute(
-            'SELECT id FROM words WHERE LOWER(word) = LOWER(?)',
-            [word.word]
-          );
-          
-          if (existing.length > 0) {
-            console.log(`Skipping duplicate word: ${word.word}`);
-            skippedCount++;
-            continue;
-          }
-          
-          // Insert new word
-          await connection.execute(
-            'INSERT INTO words (word, meaning, sentence, category, difficulty) VALUES (?, ?, ?, ?, ?)',
-            [word.word, word.meaning, word.sentence, word.category, word.difficulty]
-          );
-          insertedCount++;
-        } catch (error) {
-          console.error(`Error inserting word ${word.word}:`, error);
-          skippedCount++;
-        }
-      }
-    } finally {
-      connection.release();
-    }
-
-    console.log(`Import complete: ${insertedCount} words inserted, ${skippedCount} skipped (duplicates or errors)`);
-    return { inserted: insertedCount, skipped: skippedCount };
-  } catch (error) {
-    console.error('Error importing CSV:', error);
-    throw error;
+  if (words.length === 0) {
+    console.log('Import complete: 0 inserted, 0 skipped (empty CSV).');
+    return { inserted: 0, skipped: 0 };
   }
+
+  const values = words.map(w => [w.word, w.meaning, w.sentence, w.category, w.difficulty]);
+
+  return withConnection(async (connection) => {
+    // `query` (not `execute`) is required for the variadic VALUES ? form —
+    // the prepared-statement path doesn't expand the array placeholder.
+    const [result] = await connection.query(
+      'INSERT IGNORE INTO words (word, meaning, sentence, category, difficulty) VALUES ?',
+      [values]
+    );
+    const inserted = result.affectedRows;
+    const skipped = words.length - inserted;
+    console.log(`Import complete: ${inserted} inserted, ${skipped} skipped (duplicates).`);
+    return { inserted, skipped };
+  });
 }
 
 /**
