@@ -86,6 +86,9 @@ function App() {
         category: 'General',
         difficulty: 'Medium'
       });
+      // Refresh categories: a new word may introduce a brand-new category that
+      // should appear in the dropdown immediately.
+      fetchCategories();
     } catch (err) {
       alert(err.message);
     }
@@ -104,6 +107,9 @@ function App() {
 
       setWords(prev => prev.filter(word => word.id !== id));
       setFilteredWords(prev => prev.filter(word => word.id !== id));
+      // Refresh categories: if we just removed the last word in its category,
+      // the dropdown should drop that option without a page reload.
+      fetchCategories();
     } catch (err) {
       alert(err.message);
     }
