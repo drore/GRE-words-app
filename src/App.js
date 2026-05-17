@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import './App.css';
 import ChatWithAI from './components/ChatWithAI';
 
@@ -30,6 +30,10 @@ function App() {
   const [importing, setImporting] = useState(false);
   const [showImportHelp, setShowImportHelp] = useState(false);
   const [currentView, setCurrentView] = useState('words'); // 'words' or 'chat'
+
+  // Tracks the in-flight search request so a fast typist's earlier (slower)
+  // response can't overwrite results for the current query.
+  const searchAbortRef = useRef(null);
 
   // Fetch words from API
   const fetchWords = useCallback(async () => {
@@ -122,13 +126,24 @@ function App() {
       return;
     }
 
+    // Abort any in-flight search so its (potentially late) response can't
+    // overwrite results for the current query.
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     try {
-      const response = await fetch(`${API_BASE_URL}/words/search?q=${encodeURIComponent(query)}`);
+      const response = await fetch(
+        `${API_BASE_URL}/words/search?q=${encodeURIComponent(query)}`,
+        { signal: controller.signal }
+      );
       if (!response.ok) throw new Error('Failed to search words');
       const data = await response.json();
       setFilteredWords(data);
     } catch (err) {
-      console.error('Error searching words:', err);
+      if (err.name !== 'AbortError') {
+        console.error('Error searching words:', err);
+      }
     }
   }, [fetchWords]);
 
