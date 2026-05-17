@@ -11,8 +11,24 @@ require('dotenv').config({ path: './config.env' });
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// CORS: in production, only origins listed in ALLOWED_ORIGINS (comma-separated)
+// may call the API. In development we stay permissive so `npm start` on :3000
+// can talk to the backend on :5000 without extra setup.
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
+if (process.env.NODE_ENV === 'production' && allowedOrigins.length === 0) {
+  console.warn(
+    'WARNING: NODE_ENV=production but ALLOWED_ORIGINS is empty — all cross-origin requests will be rejected.'
+  );
+}
+
 // Middleware
-app.use(cors());
+app.use(cors({
+  origin: process.env.NODE_ENV === 'production' ? allowedOrigins : true,
+}));
 app.use(express.json());
 app.use(express.static('public'));
 
