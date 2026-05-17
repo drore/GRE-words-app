@@ -11,8 +11,24 @@ require('dotenv').config({ path: './config.env' });
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// CORS: in production, only origins listed in ALLOWED_ORIGINS (comma-separated)
+// may call the API. In development we stay permissive so `npm start` on :3000
+// can talk to the backend on :5000 without extra setup.
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
+if (process.env.NODE_ENV === 'production' && allowedOrigins.length === 0) {
+  console.warn(
+    'WARNING: NODE_ENV=production but ALLOWED_ORIGINS is empty — all cross-origin requests will be rejected.'
+  );
+}
+
 // Middleware
-app.use(cors());
+app.use(cors({
+  origin: process.env.NODE_ENV === 'production' ? allowedOrigins : true,
+}));
 app.use(express.json());
 app.use(express.static('public'));
 
@@ -78,7 +94,37 @@ function csvFileFilter(req, file, cb) {
   }
 }
 
-const upload = multer({ storage, fileFilter: csvFileFilter });
+// 5 MB is comfortably larger than the seed CSV (~20 KB) and any realistic
+// vocabulary list a user would import by hand. The cap is the first line of
+// defence against a disk-fill attack on backend/uploads/.
+const CSV_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+
+const upload = multer({
+  storage,
+  fileFilter: csvFileFilter,
+  limits: { fileSize: CSV_UPLOAD_MAX_BYTES, files: 1 },
+});
+
+// Wraps multer's `.single('csv')` so size-limit, file-count, and file-type
+// errors come back as clean JSON responses instead of crashing through to
+// the default express error handler.
+function handleCsvUpload(req, res, next) {
+  upload.single('csv')(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          error: `CSV file too large (max ${CSV_UPLOAD_MAX_BYTES / (1024 * 1024)} MB)`,
+        });
+      }
+      return res.status(400).json({ error: err.message });
+    }
+    if (err) {
+      // Non-MulterError — most likely the csvFileFilter rejecting a non-CSV.
+      return res.status(400).json({ error: err.message });
+    }
+    next();
+  });
+}
 
 /**
  * Creates the database (if absent) and sets up required tables.
@@ -508,7 +554,7 @@ app.post('/api/chat', async (req, res) => {
 });
 
 // Manual CSV import endpoint
-app.post('/api/import-csv', upload.single('csv'), async (req, res) => {
+app.post('/api/import-csv', handleCsvUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No CSV file uploaded' });
