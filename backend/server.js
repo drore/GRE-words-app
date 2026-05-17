@@ -94,7 +94,37 @@ function csvFileFilter(req, file, cb) {
   }
 }
 
-const upload = multer({ storage, fileFilter: csvFileFilter });
+// 5 MB is comfortably larger than the seed CSV (~20 KB) and any realistic
+// vocabulary list a user would import by hand. The cap is the first line of
+// defence against a disk-fill attack on backend/uploads/.
+const CSV_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+
+const upload = multer({
+  storage,
+  fileFilter: csvFileFilter,
+  limits: { fileSize: CSV_UPLOAD_MAX_BYTES, files: 1 },
+});
+
+// Wraps multer's `.single('csv')` so size-limit, file-count, and file-type
+// errors come back as clean JSON responses instead of crashing through to
+// the default express error handler.
+function handleCsvUpload(req, res, next) {
+  upload.single('csv')(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          error: `CSV file too large (max ${CSV_UPLOAD_MAX_BYTES / (1024 * 1024)} MB)`,
+        });
+      }
+      return res.status(400).json({ error: err.message });
+    }
+    if (err) {
+      // Non-MulterError — most likely the csvFileFilter rejecting a non-CSV.
+      return res.status(400).json({ error: err.message });
+    }
+    next();
+  });
+}
 
 /**
  * Creates the database (if absent) and sets up required tables.
@@ -524,7 +554,7 @@ app.post('/api/chat', async (req, res) => {
 });
 
 // Manual CSV import endpoint
-app.post('/api/import-csv', upload.single('csv'), async (req, res) => {
+app.post('/api/import-csv', handleCsvUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No CSV file uploaded' });
