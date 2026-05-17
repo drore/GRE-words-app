@@ -209,13 +209,18 @@ function App() {
   };
 
   const exportWords = () => {
+    // RFC 4180: wrap each field in double quotes and escape embedded quotes as "".
+    // Without this, a meaning like `called "the silent killer"` produces malformed
+    // CSV that fails to round-trip through the import endpoint.
+    const csvField = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csvContent = [
       'Word,Meaning,Sentence,Category,Difficulty',
-      ...filteredWords.map(word => 
-        `"${word.word}","${word.meaning}","${word.sentence || ''}","${word.category}","${word.difficulty}"`
+      ...filteredWords.map(word =>
+        [word.word, word.meaning, word.sentence, word.category, word.difficulty]
+          .map(csvField).join(',')
       )
     ].join('\n');
-    
+
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
