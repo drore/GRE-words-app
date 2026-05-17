@@ -6,6 +6,7 @@ const chokidar = require('chokidar');
 const fs = require('fs');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
+const { parse: parseCsvSync } = require('csv-parse/sync');
 require('dotenv').config({ path: './config.env' });
 
 const app = express();
@@ -189,65 +190,62 @@ async function initializeDatabase() {
 
 /**
  * Parses CSV text into an array of word objects.
- * Handles quoted fields that may contain commas.
- * Removes duplicate words (case-insensitive).
+ * Handles RFC 4180 cases including embedded commas, escaped quotes (""),
+ * and quoted fields containing newlines. Header row is required and is
+ * matched case-insensitively (so `Word,Meaning,...` and `word,meaning,...`
+ * both work — important for round-tripping the frontend's export).
+ * Removes duplicate words within the same file (case-insensitive).
+ *
  * @param {string} csvContent - Raw CSV text.
  * @returns {{ word: string, meaning: string, sentence: string, category: string, difficulty: string }[]}
  */
 function parseCSV(csvContent) {
-  const lines = csvContent.split('\n');
-  const headers = lines[0].split(',').map(h => h.trim());
+  let records;
+  try {
+    records = parseCsvSync(csvContent, {
+      columns: header => header.map(h => h.trim().toLowerCase()),
+      skip_empty_lines: true,
+      trim: true,
+      relax_quotes: true,
+    });
+  } catch (error) {
+    console.error('CSV parse error:', error.message);
+    throw new Error('Invalid CSV format: ' + error.message);
+  }
+
   const words = [];
   const seenWords = new Set();
   let duplicateCount = 0;
-  
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === '') continue;
-    
-    const values = [];
-    let current = '';
-    let inQuotes = false;
-    
-    for (let j = 0; j < lines[i].length; j++) {
-      const char = lines[i][j];
-      
-      if (char === '"') {
-        inQuotes = !inQuotes;
-      } else if (char === ',' && !inQuotes) {
-        values.push(current.trim());
-        current = '';
-      } else {
-        current += char;
-      }
+
+  records.forEach((row, i) => {
+    // Row 1 in the file is the header; data rows start at index 0 here, so
+    // user-visible row numbers are i + 2.
+    const fileRow = i + 2;
+    const word = (row.word || '').trim();
+    const meaning = (row.meaning || '').trim();
+
+    if (!word || !meaning) {
+      console.log(`Skipping row ${fileRow}: Missing word or meaning`);
+      return;
     }
-    values.push(current.trim());
-    
-    // Only include words that have both word and meaning
-    const word = values[0] ? values[0].replace(/"/g, '').trim() : '';
-    const meaning = values[1] ? values[1].replace(/"/g, '').trim() : '';
-    
-    if (word && meaning) {
-      // Check for duplicates (case-insensitive)
-      const wordLower = word.toLowerCase();
-      if (seenWords.has(wordLower)) {
-        console.log(`Skipping row ${i + 1}: Duplicate word "${word}"`);
-        duplicateCount++;
-        continue;
-      }
-      
-      seenWords.add(wordLower);
-      words.push({
-        word: word,
-        meaning: meaning,
-        sentence: values[2] ? values[2].replace(/"/g, '').trim() : '',
-        category: values[3] ? values[3].replace(/"/g, '').trim() : 'General',
-        difficulty: values[4] ? values[4].replace(/"/g, '').trim() : 'Medium'
-      });
-    } else {
-      console.log(`Skipping row ${i + 1}: Missing word or meaning`);
+
+    const wordLower = word.toLowerCase();
+    if (seenWords.has(wordLower)) {
+      console.log(`Skipping row ${fileRow}: Duplicate word "${word}"`);
+      duplicateCount++;
+      return;
     }
-  }
-  
+
+    seenWords.add(wordLower);
+    words.push({
+      word,
+      meaning,
+      sentence: (row.sentence || '').trim(),
+      category: (row.category || 'General').trim() || 'General',
+      difficulty: (row.difficulty || 'Medium').trim() || 'Medium',
+    });
+  });
+
   console.log(`Parsed ${words.length} words from CSV (${duplicateCount} duplicates skipped)`);
   return words;
 }
