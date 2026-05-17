@@ -43,6 +43,19 @@ const apiLimiter = rateLimit({
 });
 app.use('/api/', apiLimiter);
 
+// Chat calls proxy to OpenAI and are materially more expensive than cheap read
+// endpoints, so they get a stricter per-IP budget layered on top of apiLimiter.
+const chatRateLimitMax = Number(process.env.CHAT_RATE_LIMIT_MAX || 20);
+const chatLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number.isFinite(chatRateLimitMax) && chatRateLimitMax > 0
+    ? chatRateLimitMax
+    : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Chat rate limit reached, please slow down.' },
+});
+
 // MySQL Connection Pool — connects to the target database once it exists
 const pool = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
@@ -506,7 +519,7 @@ const CHAT_SYSTEM_PROMPT = 'You are a helpful assistant for GRE vocabulary learn
 // turn and long sessions don't eventually overflow the model's context window.
 const CHAT_MAX_HISTORY_MESSAGES = 20;
 
-app.post('/api/chat', async (req, res) => {
+app.post('/api/chat', chatLimiter, async (req, res) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return res.status(503).json({ error: 'OpenAI API key not configured on server.' });
@@ -598,4 +611,4 @@ async function startServer() {
   });
 }
 
-startServer().catch(console.error); 
+startServer().catch(console.error);
